@@ -240,7 +240,7 @@ window.addEventListener("error", e => { const c = document.getElementById("conte
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.message).replace(/</g, "&lt;")}</small></div>`; });
 window.addEventListener("unhandledrejection", e => { const c = document.getElementById("contenu");
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.reason).replace(/</g, "&lt;")}</small></div>`; });
-// Musse-Zik 0.2.0 : télécommande Kodi (raspizik). Les identifiants sont demandés (ou retenus) par le menu de la tablette.
+// Musse-Zik 0.3.0 : télécommande Kodi (raspizik). Les identifiants sont demandés (ou retenus) par le menu de la tablette.
 const KODI = "http://192.168.1.58:8080";
 
 // ---- Thèmes (BG fond, PANEL barres, FIELD champs, FG texte, FIELD_FG texte des champs, ACCENT)
@@ -389,7 +389,9 @@ async function contenuDossier(chemin, discret) {
     liste = (r.sources || []).map(x => ({ file: x.file, label: x.label, filetype: "directory" }));
   } else {
     // Pas de propriétés (titre, durée…) : sans médiathèque, Kodi devrait ouvrir chaque fichier sur le NAS.
-    const r = await rpc("Files.GetDirectory", { directory: chemin, media: "music", sort: { method: "label", ignorearticle: true } }, 120000);
+    // media "files" : simple liste (Kodi n examine pas chaque dossier comme pour "music", 0,7 s au lieu de 11 s pour Zik) ;
+    // les fichiers audio sont triés ci-dessous.
+    const r = await rpc("Files.GetDirectory", { directory: chemin, media: "files", sort: { method: "label", ignorearticle: true } }, 120000);
     liste = (r.files || []).filter(f => f.filetype === "directory" || /\.(mp3|flac|ogg|m4a|aac|wav|wma|opus|ape|alac|aiff?)$/i.test(f.file))
                            .map(f => ({ file: f.file, label: f.label, filetype: f.filetype }));
   }
@@ -749,7 +751,7 @@ const vues = {
         <button data-appui-long-reglage><span class="vignette"><span class="case${appuiLongActif() ? " cochee" : ""}">${appuiLongActif() ? "✓" : ""}</span></span>
           <span class="nom">Relire un dossier par appui long (3 s)<br><small style="color:var(--doux)">Pour retrouver une pochette ou des morceaux ajoutés sur le NAS, sans tout relire</small></span></button>
         <button data-vider-memoire><span class="vignette">↻</span>
-          <span class="nom">Relire tous les dossiers<br><small style="color:var(--doux)">Efface la mémoire des dossiers, de leurs images et des vignettes</small></span></button>`) +
+          <span class="nom">Relire tous les dossiers<br><small style="color:var(--doux)">Relit les listes de dossiers ; les pochettes déjà trouvées sont gardées</small></span></button>`) +
       section("affichage", "🎨", "Apparence", echap(themeActif) + " · dossiers en " + (affichage() === "liste" ? "liste" : "vignettes"), `
         <button data-choisir-theme><span class="vignette">🎨</span>
           <span class="nom">Thème<br><small style="color:var(--doux)">${echap(themeEnregistre())}${themeActif !== themeEnregistre() ? " — tiré au hasard aujourd’hui : " + echap(themeActif) : ""}</small></span><span class="duree">›</span></button>
@@ -991,10 +993,15 @@ document.addEventListener("click", e => {
     // Premier appui : demande de confirmation sur la ligne elle-même (sans fenêtre), annulée après 5 s.
     const nom = b.querySelector(".nom"), avant = nom.innerHTML;
     b.classList.add("a-confirmer");
-    nom.innerHTML = `Toucher à nouveau pour confirmer<br><small>Tout sera relu depuis Kodi : dossiers, images et vignettes</small>`;
+    nom.innerHTML = `Toucher à nouveau pour confirmer<br><small>Les listes seront relues depuis Kodi (environ 30 s pour un grand dossier)</small>`;
     setTimeout(() => { if (b.isConnected && b.classList.contains("a-confirmer")) { b.classList.remove("a-confirmer"); nom.innerHTML = avant; } }, 5000);
   }
-  else if (d.viderMemoire !== undefined) { b.classList.remove("a-confirmer"); cacheDossiers = {}; sauverCache(); imagesDossiers = {}; localStorage.removeItem(IMAGES_CLE); viderVignettes(); placeMusique = null; b.querySelector(".nom").innerHTML = "Mémoire effacée ✓"; }
+  else if (d.viderMemoire !== undefined) { b.classList.remove("a-confirmer"); cacheDossiers = {}; sauverCache();
+    // Pochettes et vignettes gardées (longues à retrouver) ; seuls les dossiers sans image seront cherchés à nouveau.
+    // Une pochette remplacée sur le NAS se met à jour par l appui long sur son dossier.
+    Object.keys(imagesDossiers).forEach(k => { if (!imagesDossiers[k]) delete imagesDossiers[k]; });
+    try { localStorage.setItem(IMAGES_CLE, JSON.stringify(imagesDossiers)); } catch (e) {}
+    placeMusique = null; b.querySelector(".nom").innerHTML = "Listes effacées ✓ — relues à la prochaine ouverture"; }
   else if (d.cmd) commande(d.cmd);
 });
 

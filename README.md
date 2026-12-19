@@ -22,7 +22,8 @@ Elle parcourt la musique **par dossiers** (sans médiathèque Kodi) et pilote la
    ```js
    const KODI = "http://192.168.1.58:8080";
    ```
-3. Ouvrir `index.html` dans une vue web qui fournit l'identification HTTP de Kodi (c'est le cas du menu de la tablette pour lequel elle a été écrite).
+3. Conseillé pour une grande collection : monter le partage du NAS dans le système de Kodi (sous LibreELEC, unité `.mount` dans `/storage/.config/system.d/`) et l’ajouter comme source locale. Lister des centaines de dossiers passe alors de plusieurs dizaines de secondes (`smb://`) à moins d’une seconde.
+4. Ouvrir `index.html` dans une vue web qui fournit l'identification HTTP de Kodi (c'est le cas du menu de la tablette pour lequel elle a été écrite).
 
 Une version installable comme interface web de Kodi (accessible depuis n'importe quel navigateur du réseau) est prévue.
 

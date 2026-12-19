@@ -3,6 +3,18 @@
 Toutes les modifications notables de ce projet sont documentées dans ce fichier.  
 Le format est inspiré de *Keep a Changelog* et le versionnement suit une logique sémantique pragmatique.
 
+## [0.3.0] – 2026-12-19
+
+### Modifié
+
+- Les dossiers sont demandés à Kodi en simple liste de fichiers (et non « en tant que musique ») : la racine de 739 dossiers se liste en 0,7 s au lieu de 11 s sur un partage monté. Les fichiers audio sont toujours triés par la télécommande.
+
+## [0.2.1] – 2026-12-19
+
+### Modifié
+
+- « Relire tous les dossiers » ne relit plus que les listes : pochettes et vignettes déjà trouvées sont gardées (seuls les dossiers sans image sont cherchés à nouveau).
+
 ## [0.2.0] – 2026-12-19
 
 ### Modifié
