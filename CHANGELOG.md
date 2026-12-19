@@ -3,6 +3,12 @@
 Toutes les modifications notables de ce projet sont documentées dans ce fichier.  
 Le format est inspiré de *Keep a Changelog* et le versionnement suit une logique sémantique pragmatique.
 
+## [0.4.1] – 2026-12-19
+
+### Corrigé
+
+- « En cours » : avec des titres très longs, la liste débordait de l'écran et la flèche pour masquer la liste de lecture disparaissait.
+
 ## [0.4.0] – 2026-12-19
 
 ### Ajouté

@@ -103,9 +103,11 @@
   .message { color:var(--doux); font-size:18px; text-align:center; padding:40px 10px; }
 
   /* En cours : pochette à gauche, liste de lecture à droite */
-  .en-cours { display:grid; grid-template-columns:1fr 56px 1fr; gap:10px; height:100%; }
-  .en-cours.repliee { grid-template-columns:1fr 56px; }
-  .en-cours.vue-album { grid-template-columns:1fr 1fr; gap:24px; }
+  /* minmax(0,1fr) : des titres très longs ne doivent pas élargir la liste au-delà de l écran (la flèche en sortait). */
+  .en-cours { display:grid; grid-template-columns:minmax(0,1fr) 56px minmax(0,1fr); gap:10px; height:100%; }
+  .en-cours.repliee { grid-template-columns:minmax(0,1fr) 56px; }
+  .en-cours.vue-album { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:24px; }
+  #contenu.plein { overflow-x:hidden; }
   .vue-album .zone-liste .entete-vue { margin:0 66px 10px 0; }
   .vue-album .zone-liste .entete-vue h2 { color:var(--texte); font-size:22px; white-space:normal; }
   .en-cours.repliee .zone-liste { display:none; }
@@ -240,7 +242,7 @@ window.addEventListener("error", e => { const c = document.getElementById("conte
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.message).replace(/</g, "&lt;")}</small></div>`; });
 window.addEventListener("unhandledrejection", e => { const c = document.getElementById("contenu");
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.reason).replace(/</g, "&lt;")}</small></div>`; });
-// Musse-Zik 0.4.0 : télécommande Kodi (raspizik). Les identifiants sont demandés (ou retenus) par le menu de la tablette.
+// Musse-Zik 0.4.1 : télécommande Kodi (raspizik). Les identifiants sont demandés (ou retenus) par le menu de la tablette.
 const KODI = "http://192.168.1.58:8080";
 
 // ---- Thèmes (BG fond, PANEL barres, FIELD champs, FG texte, FIELD_FG texte des champs, ACCENT)
