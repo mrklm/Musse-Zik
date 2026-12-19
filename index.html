@@ -240,7 +240,7 @@ window.addEventListener("error", e => { const c = document.getElementById("conte
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.message).replace(/</g, "&lt;")}</small></div>`; });
 window.addEventListener("unhandledrejection", e => { const c = document.getElementById("contenu");
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.reason).replace(/</g, "&lt;")}</small></div>`; });
-// Musse-Zik 0.1.0 : télécommande Kodi (raspizik). Les identifiants sont demandés (ou retenus) par le menu de la tablette.
+// Musse-Zik 0.2.0 : télécommande Kodi (raspizik). Les identifiants sont demandés (ou retenus) par le menu de la tablette.
 const KODI = "http://192.168.1.58:8080";
 
 // ---- Thèmes (BG fond, PANEL barres, FIELD champs, FG texte, FIELD_FG texte des champs, ACCENT)
@@ -341,6 +341,9 @@ function dossierParent(chemin) {
   if (i < 0 || /^[a-z]+:\/\/[^\/]*\/$/i.test(parent) || parent.length < 8) return SOURCES;   // au-dessus du partage
   return parent;
 }
+// Texte comparé sans majuscules ni accents.
+const normaliser = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+let texteRecherche = "";
 const nomDossier = chemin => { try { return decodeURIComponent(chemin.replace(/\/+$/, "").split("/").pop()); } catch (e) { return chemin; } };
 function majNav() {
   $("nav-haut").disabled = !dossierParent(dossierContexte);
@@ -386,7 +389,7 @@ async function contenuDossier(chemin, discret) {
     liste = (r.sources || []).map(x => ({ file: x.file, label: x.label, filetype: "directory" }));
   } else {
     // Pas de propriétés (titre, durée…) : sans médiathèque, Kodi devrait ouvrir chaque fichier sur le NAS.
-    const r = await rpc("Files.GetDirectory", { directory: chemin, media: "music", sort: { method: "label", ignorearticle: true } }, 60000);
+    const r = await rpc("Files.GetDirectory", { directory: chemin, media: "music", sort: { method: "label", ignorearticle: true } }, 120000);
     liste = (r.files || []).filter(f => f.filetype === "directory" || /\.(mp3|flac|ogg|m4a|aac|wav|wma|opus|ape|alac|aiff?)$/i.test(f.file))
                            .map(f => ({ file: f.file, label: f.label, filetype: f.filetype }));
   }
@@ -553,37 +556,38 @@ const APPUI_LONG_CLE = "kodi-appui-long";
 const appuiLongActif = () => localStorage.getItem(APPUI_LONG_CLE) === "1";
 const DUREE_APPUI_LONG = 3000;
 async function relireDossier(chemin, bouton) {
-  // Oubli du contenu et des images de ce dossier et de ses sous-dossiers, puis nouvelle lecture
-  // du contenu (sous-dossiers et morceaux, sur 3 niveaux) et de l image, avec bilan des changements.
-  // Contenu déjà lu auparavant : seuls ces dossiers servent à la comparaison.
-  const avant = {};
-  Object.keys(cacheDossiers).forEach(k => { if (k.startsWith(chemin)) avant[k] = new Set((cacheDossiers[k] || []).map(f => f.file)); });
-  const anciennes = [];
-  Object.keys(imagesDossiers).forEach(k => { if (k.startsWith(chemin)) { if (imagesDossiers[k]) anciennes.push(imagesDossiers[k]); delete imagesDossiers[k]; } });
-  try { localStorage.setItem(IMAGES_CLE, JSON.stringify(imagesDossiers)); } catch (e) {}
-  Object.keys(cacheDossiers).forEach(k => { if (k.startsWith(chemin)) delete cacheDossiers[k]; });
-  sauverCache();
-  for (const u of anciennes) { await operationBase("readwrite", st => st.delete(u)); delete vignettesAffichees[u]; }
+  // Nouvelle lecture du contenu (sous-dossiers et morceaux) et de l image de ce dossier, avec bilan des changements.
+  // Les sous-dossiers ne sont relus (sur 3 niveaux) que dans un artiste ou un album : un grand dossier
+  // (au moins 15 sous-dossiers, comme Zik) n est relu qu à son propre niveau, pour ne pas tout redemander à Kodi.
   bouton.classList.add("relecture");
   bouton.removeAttribute("data-bilan");
-  let erreur = false, ajouts = 0, retraits = 0;
+  let erreur = false, ajouts = 0, retraits = 0, compare = false;
+  const anciennes = [];
   const parcourir = async (c, niveau) => {
+    const ancienne = cacheDossiers[c];
+    delete cacheDossiers[c];
     let liste;
-    try { liste = await contenuDossier(c, true); } catch (e) { erreur = true; return; }
-    const ancien = avant[c];
-    if (ancien) {
-      const nouveau = new Set(liste.map(f => f.file));
-      nouveau.forEach(f => { if (!ancien.has(f)) ajouts++; });
-      ancien.forEach(f => { if (!nouveau.has(f)) retraits++; });
+    try { liste = await contenuDossier(c, true); }
+    catch (e) { erreur = true; if (ancienne) memoriser(c, ancienne); return; }   // Kodi injoignable : on garde l ancien contenu
+    if (imagesDossiers[c]) anciennes.push(imagesDossiers[c]);
+    delete imagesDossiers[c];
+    if (ancienne) {
+      compare = true;
+      const avant = new Set(ancienne.map(f => f.file)), nouveau = new Set(liste.map(f => f.file));
+      nouveau.forEach(f => { if (!avant.has(f)) ajouts++; });
+      avant.forEach(f => { if (!nouveau.has(f)) retraits++; });
     }
-    if (niveau < 2) for (const f of liste) if (f.filetype === "directory") await parcourir(f.file, niveau + 1);
+    const sous = liste.filter(f => f.filetype === "directory");
+    if (niveau < 2 && sous.length < 15) for (const f of sous) await parcourir(f.file, niveau + 1);
   };
   await parcourir(chemin, 0);
+  try { localStorage.setItem(IMAGES_CLE, JSON.stringify(imagesDossiers)); } catch (e) {}
+  for (const u of anciennes) { await operationBase("readwrite", st => st.delete(u)); delete vignettesAffichees[u]; }
   const url = await imageDossier(chemin);
   const image = bouton.querySelector(".image");
   if (image) { image.textContent = "📁"; image.classList.remove("trouvee"); await poserImage(image, url); }
   // Sans lecture précédente en mémoire, pas de comparaison possible : simple ✓.
-  const bilan = erreur ? "Kodi ne répond pas" : !Object.keys(avant).length ? "✓"
+  const bilan = erreur ? "Kodi ne répond pas" : !compare ? "✓"
               : (ajouts || retraits) ? [ajouts && `+${ajouts}`, retraits && `−${retraits}`].filter(Boolean).join(" ") : "✓ inchangé";
   bouton.dataset.bilan = bilan;
   bouton.classList.remove("relecture"); bouton.classList.add("relu");
@@ -680,7 +684,9 @@ const vues = {
   },
   async dossiers(chemin, titre) {
     // Navigation dans les dossiers de musique de Kodi (sources du NAS), sans médiathèque.
+    const numero = numeroVue;
     const elems = await contenuDossier(chemin);
+    if (numero !== numeroVue) return;      // une autre vue a été demandée pendant le chargement
     etat.dossierAffiche = chemin || SOURCES;
     dossierContexte = chemin || null;
     const ligneDossier = d => `<button data-dossier="${echap(d.file)}" data-nom="${echap(d.label)}">
@@ -762,7 +768,9 @@ const vues = {
   },
   async choisirDossier(chemin, nom) {
     // Parcours des dossiers pour choisir celui que « Musique » ouvrira directement.
+    const numero = numeroVue;
     const elems = await contenuDossier(chemin);
+    if (numero !== numeroVue) return;
     const dossiers = elems.filter(f => f.filetype === "directory");
     contenu.innerHTML = `<div class="reglages">` + entete(chemin ? nom : "Choisir le dossier", true,
         chemin ? `<button class="action" data-defaut="${echap(chemin)}" data-nom="${echap(nom)}">✓ Choisir ce dossier</button>` : "") +
@@ -771,23 +779,38 @@ const vues = {
       `</div>` + (dossiers.length ? "" : `<div class="message">Pas de sous-dossier.</div>`) + `</div>`;
   },
   async recherche(texte) {
-    contenu.innerHTML = `<input class="recherche" id="champ" placeholder="Artiste ou album…" value="${echap(texte || "")}"><div id="resultats"></div>`;
+    // Recherche dans les dossiers déjà lus et retenus sur la tablette (pas de médiathèque Kodi : tout passe par les dossiers).
+    if (texte != null) texteRecherche = texte;
+    contenu.innerHTML = `<input class="recherche" id="champ" placeholder="Artiste, album ou titre…" value="${echap(texteRecherche)}"><div id="resultats"></div>`;
     const champ = $("champ");
     let minuterie;
-    const chercher = async () => {
+    const chercher = () => {
       const v = champ.value.trim(), zone = $("resultats");
+      texteRecherche = champ.value;
       if (v.length < 2) { zone.innerHTML = ""; return; }
-      try {
-        const [ar, al] = await Promise.all([
-          rpc("AudioLibrary.GetArtists", { albumartistsonly: true, properties: ["thumbnail"], filter: { field: "artist", operator: "contains", value: v }, limits: { end: 30 } }),
-          rpc("AudioLibrary.GetAlbums", { properties: PROPS_ALBUM, filter: { field: "album", operator: "contains", value: v }, limits: { end: 60 } })]);
-        zone.innerHTML = ((ar.artists || []).length ? `<div class="liste" style="margin-bottom:20px">` + ar.artists.map(a => `<button data-artiste="${a.artistid}" data-nom="${echap(a.artist)}">
-            ${a.thumbnail ? `<img class="vignette" loading="lazy" src="${image(a.thumbnail)}" alt="">` : '<span class="vignette"></span>'}<span class="nom">${echap(a.artist)}</span><span class="duree">›</span></button>`).join("") + `</div>` : "")
-          + ((al.albums || []).length ? grilleAlbums(al.albums) : (ar.artists || []).length ? "" : `<div class="message">Aucun résultat.</div>`);
-      } catch (e) { zone.innerHTML = `<div class="message">Recherche impossible : ${echap(e.message)}</div>`; }
+      const mots = normaliser(v).split(/\s+/).filter(Boolean);
+      const correspond = label => { const n = normaliser(label); return mots.every(m => n.includes(m)); };
+      const dossiers = new Map(), morceaux = new Map();
+      for (const [cle, liste] of Object.entries(cacheDossiers)) {
+        if (cle === SOURCES || !Array.isArray(liste)) continue;
+        for (const f of liste) {
+          if (f.filetype === "directory") { if (!dossiers.has(f.file) && correspond(f.label)) dossiers.set(f.file, f); }
+          else if (!morceaux.has(f.file) && correspond(sansExtension(f.label))) morceaux.set(f.file, f);
+        }
+      }
+      const ds = [...dossiers.values()].sort((a, b) => a.label.localeCompare(b.label, "fr")).slice(0, 80);
+      const ms = [...morceaux.values()].sort((a, b) => a.label.localeCompare(b.label, "fr")).slice(0, 80);
+      const parent = f => nomDossier(f.file.slice(0, f.file.replace(/\/+$/, "").lastIndexOf("/") + 1));
+      zone.innerHTML =
+        (ds.length ? `<div class="mosaique" style="margin-top:16px">` + ds.map(d => `<button data-dossier="${echap(d.file)}" data-nom="${echap(d.label)}">
+          <span class="image" data-image="${echap(d.file)}">📁</span><span class="legende">${echap(d.label)}<br><small style="color:var(--doux)">${echap(parent(d))}</small></span></button>`).join("") + `</div>` : "") +
+        (ms.length ? `<div class="liste" style="margin-top:16px">` + ms.map(m => `<button data-lire-morceau="${echap(m.file)}">
+          <span class="nom">${echap(sansExtension(m.label))}<br><small style="color:var(--doux)">${echap(parent(m))}</small></span><span class="duree">▶</span></button>`).join("") + `</div>` : "") +
+        (ds.length || ms.length ? "" : `<div class="message">Aucun résultat.<br><small>La recherche porte sur les ${Object.keys(cacheDossiers).length} dossiers déjà parcourus.</small></div>`);
+      activerMosaique(); majRails();
     };
-    champ.addEventListener("input", () => { clearTimeout(minuterie); minuterie = setTimeout(chercher, 400); });
-    if (texte) chercher();
+    champ.addEventListener("input", () => { clearTimeout(minuterie); minuterie = setTimeout(chercher, 250); });
+    if (texteRecherche) chercher();
     champ.focus();
   }
 };
@@ -847,7 +870,11 @@ contenu.addEventListener("scroll", () => {
   clearTimeout(minuteriePositions); minuteriePositions = setTimeout(sauverPositions, 500);
 }, { passive: true });
 addEventListener("pagehide", () => { if (minuteriePositions) sauverPositions(); });
+// Numéro de la vue demandée : une vue lente (Kodi met parfois 40 s à lister un grand dossier)
+// ne remplace pas celle demandée ensuite.
+let numeroVue = 0;
 async function afficher(fn, onglet, defilement) {
+  const numero = ++numeroVue;
   if (onglet) document.querySelectorAll("nav [data-vue]").forEach(b => b.classList.toggle("actif", b.dataset.vue === onglet));
   // Position dans chaque dossier retenue : en y revenant (↑, ⌂, onglet), on retrouve le même endroit.
   if (etat.dossierAffiche) { positionsDossiers[etat.dossierAffiche] = contenu.scrollTop; sauverPositions(); }
@@ -857,8 +884,9 @@ async function afficher(fn, onglet, defilement) {
   alphabetDemande = false;
   try {
     await fn();
+    if (numero !== numeroVue) return;
     contenu.scrollTop = defilement != null ? defilement : (positionsDossiers[etat.dossierAffiche] || 0);
-  } catch (e) { erreur(e); }
+  } catch (e) { if (numero !== numeroVue) return; erreur(e); }
   majAlphabet(); majRails();
   majNav();
 }
@@ -931,6 +959,13 @@ document.addEventListener("click", e => {
   else if (d.lireArtiste) lire({ artistid: +d.lireArtiste }, 0).catch(erreur);
   else if (d.dossier) ouvrir(() => vues.dossiers(d.dossier, d.nom));
   else if (d.lireDossier) lire({ directory: d.lireDossier, recursive: true }, 0).catch(erreur);   // on reste dans le dossier
+  else if (d.lireMorceau) {
+    // Morceau trouvé par la recherche : lecture de son dossier à partir de ce morceau.
+    const f = d.lireMorceau, dossier = f.slice(0, f.lastIndexOf("/") + 1);
+    const liste = (cacheDossiers[dossier] || []).filter(x => x.filetype !== "directory").map(x => x.file);
+    const n = liste.indexOf(f);
+    lire(n >= 0 ? liste.map(x => ({ file: x })) : [{ file: f }], Math.max(n, 0)).catch(erreur);
+  }
   else if (d.lireFichier) lire(etat.dossierCourant.morceaux.map(f => ({ file: f })), +d.lireFichier).catch(erreur);
   else if (d.aller !== undefined && etat.joueur !== null) rpc("Player.GoTo", { playerid: etat.joueur, to: +d.aller }).then(() => setTimeout(actualiser, 300)).catch(() => {});
   else if (d.choisirDefaut !== undefined) ouvrir(() => vues.choisirDossier());

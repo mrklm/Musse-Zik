@@ -3,6 +3,19 @@
 Toutes les modifications notables de ce projet sont documentées dans ce fichier.  
 Le format est inspiré de *Keep a Changelog* et le versionnement suit une logique sémantique pragmatique.
 
+## [0.2.0] – 2026-12-19
+
+### Modifié
+
+- La recherche porte sur les dossiers déjà parcourus (artistes, albums, titres), sans médiathèque Kodi.
+- L'appui long ne relit les sous-dossiers que dans un artiste ou un album ; un grand dossier comme la racine n'est relu qu'à son niveau.
+- Délai d'attente porté à 2 minutes pour lister un grand dossier.
+
+### Corrigé
+
+- Une vue lente à charger ne remplace plus celle demandée entre-temps.
+- Un échec de relecture ne vide plus la mémoire du dossier.
+
 ## [0.1.0] – 2026-12-19
 
 ### Ajouté

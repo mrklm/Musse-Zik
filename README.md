@@ -8,7 +8,7 @@ Elle parcourt la musique **par dossiers** (sans médiathèque Kodi) et pilote la
 
 - **En cours** : grande pochette (vignette Kodi ou image `cover.jpg` / `folder.jpg` du dossier), liste de lecture repliable, barre de progression.
 - **Musique** : navigation dans les dossiers, en vignettes ou en liste ; un album s'ouvre avec sa pochette et ses titres.
-- **Recherche** d’artistes et d’albums dans la médiathèque Kodi.
+- **Recherche** d’artistes, d’albums et de titres dans les dossiers déjà parcourus (sans médiathèque Kodi).
 - Fader de volume, bouton muet, commandes ⏮ ⏹ ⏯ ⏭.
 - Barre alphabétique (articles « the », « le », « la », « les », « l' » ignorés, comme Kodi) et curseur de défilement façon fader.
 - Vignettes, dossiers et positions de défilement gardés sur l'appareil.
