@@ -1,0 +1,31 @@
+# Musse-Zik
+
+Télécommande [Kodi](https://kodi.tv) pour la musique, en une seule page HTML, pensée pour une tablette tactile (1280×800, à l'horizontale).
+
+Elle parcourt la musique **par dossiers** (sans médiathèque Kodi) et pilote la lecture via l'interface JSON-RPC de Kodi.
+
+## Fonctions
+
+- **En cours** : grande pochette (vignette Kodi ou image `cover.jpg` / `folder.jpg` du dossier), liste de lecture repliable, barre de progression.
+- **Musique** : navigation dans les dossiers, en vignettes ou en liste ; un album s'ouvre avec sa pochette et ses titres.
+- **Recherche** d’artistes et d’albums dans la médiathèque Kodi.
+- Fader de volume, bouton muet, commandes ⏮ ⏹ ⏯ ⏭.
+- Barre alphabétique (articles « the », « le », « la », « les », « l' » ignorés, comme Kodi) et curseur de défilement façon fader.
+- Vignettes, dossiers et positions de défilement gardés sur l'appareil.
+- Relecture ciblée d'un dossier par appui long (option des paramètres).
+- Seize thèmes de couleurs.
+
+## Utilisation
+
+1. Dans Kodi : *Paramètres → Services → Contrôle* → activer « Autoriser le contrôle à distance via HTTP » (port 8080 par défaut), avec un nom d'utilisateur et un mot de passe.
+2. Adapter l'adresse de Kodi dans `index.html` :
+   ```js
+   const KODI = "http://192.168.1.58:8080";
+   ```
+3. Ouvrir `index.html` dans une vue web qui fournit l'identification HTTP de Kodi (c'est le cas du menu de la tablette pour lequel elle a été écrite).
+
+Une version installable comme interface web de Kodi (accessible depuis n'importe quel navigateur du réseau) est prévue.
+
+## Licence
+
+GPL v3 — voir [LICENSE](LICENSE).
