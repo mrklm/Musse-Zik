@@ -240,7 +240,7 @@ window.addEventListener("error", e => { const c = document.getElementById("conte
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.message).replace(/</g, "&lt;")}</small></div>`; });
 window.addEventListener("unhandledrejection", e => { const c = document.getElementById("contenu");
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.reason).replace(/</g, "&lt;")}</small></div>`; });
-// Musse-Zik 0.3.0 : télécommande Kodi (raspizik). Les identifiants sont demandés (ou retenus) par le menu de la tablette.
+// Musse-Zik 0.4.0 : télécommande Kodi (raspizik). Les identifiants sont demandés (ou retenus) par le menu de la tablette.
 const KODI = "http://192.168.1.58:8080";
 
 // ---- Thèmes (BG fond, PANEL barres, FIELD champs, FG texte, FIELD_FG texte des champs, ACCENT)
@@ -388,15 +388,126 @@ async function contenuDossier(chemin, discret) {
     const r = await rpc("Files.GetSources", { media: "music" });
     liste = (r.sources || []).map(x => ({ file: x.file, label: x.label, filetype: "directory" }));
   } else {
-    // Pas de propriétés (titre, durée…) : sans médiathèque, Kodi devrait ouvrir chaque fichier sur le NAS.
-    // media "files" : simple liste (Kodi n examine pas chaque dossier comme pour "music", 0,7 s au lieu de 11 s pour Zik) ;
-    // les fichiers audio sont triés ci-dessous.
-    const r = await rpc("Files.GetDirectory", { directory: chemin, media: "files", sort: { method: "label", ignorearticle: true } }, 120000);
-    liste = (r.files || []).filter(f => f.filetype === "directory" || /\.(mp3|flac|ogg|m4a|aac|wav|wma|opus|ape|alac|aiff?)$/i.test(f.file))
-                           .map(f => ({ file: f.file, label: f.label, filetype: f.filetype }));
+    liste = await listerKodi(chemin);
+    noterIndex(chemin, liste);
   }
   memoriser(cle, liste);
   return liste;
+}
+async function listerKodi(chemin) {
+  // Pas de propriétés (titre, durée…) : sans médiathèque, Kodi devrait ouvrir chaque fichier sur le NAS.
+  // media "files" : simple liste (Kodi n examine pas chaque dossier comme pour "music", 0,7 s au lieu de 11 s pour Zik) ;
+  // les fichiers audio sont triés ci-dessous.
+  const r = await rpc("Files.GetDirectory", { directory: chemin, media: "files", sort: { method: "label", ignorearticle: true } }, 120000);
+  // Vrais dossiers seulement (chemin terminé par /) : Kodi présente aussi les listes .m3u et les archives comme des dossiers.
+  return (r.files || []).filter(f => f.filetype === "directory" ? /\/$/.test(f.file) : /\.(mp3|flac|ogg|m4a|aac|wav|wma|opus|ape|alac|aiff?)$/i.test(f.file))
+                        .map(f => ({ file: f.file, label: f.label, filetype: f.filetype }));
+}
+
+// ---- Index de recherche : noms des sous-dossiers et morceaux de chaque dossier, gardé dans IndexedDB
+// (2 600 dossiers et 27 000 morceaux : trop gros pour localStorage). Rempli en arrière-plan et à chaque dossier lu.
+const INDEX_ETAT_CLE = "kodi-index-etat";      // { racines, complet, date }
+const etatIndex = () => { try { return JSON.parse(localStorage.getItem(INDEX_ETAT_CLE)) || {}; } catch (e) { return {}; } };
+let baseIndex = null;
+function ouvrirIndex() {
+  if (!baseIndex) baseIndex = new Promise(ok => {
+    try {
+      const req = indexedDB.open("kodi-index", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("dossiers");
+      req.onsuccess = () => ok(req.result);
+      req.onerror = () => ok(null);
+    } catch (e) { ok(null); }
+  });
+  return baseIndex;
+}
+async function operationIndex(mode, fn) {
+  const db = await ouvrirIndex();
+  if (!db) return null;
+  return new Promise(ok => {
+    try {
+      const t = db.transaction("dossiers", mode), req = fn(t.objectStore("dossiers"));
+      req.onsuccess = () => ok(req.result); req.onerror = () => ok(null);
+    } catch (e) { ok(null); }
+  });
+}
+const indexMemoire = new Map();                 // chemin du dossier → { d: [sous-dossiers], f: [morceaux] }
+let indexCharge = null;
+function chargerIndex() {
+  if (!indexCharge) indexCharge = (async () => {
+    const [cles, valeurs] = await Promise.all([operationIndex("readonly", st => st.getAllKeys()), operationIndex("readonly", st => st.getAll())]);
+    (cles || []).forEach((c, i) => indexMemoire.set(c, valeurs[i]));
+  })();
+  return indexCharge;
+}
+function noterIndex(chemin, liste) {
+  const e = { d: [], f: [] };
+  for (const x of liste) {
+    if (!x.file.startsWith(chemin)) continue;
+    const nom = x.file.slice(chemin.length).replace(/\/+$/, "");
+    (x.filetype === "directory" ? e.d : e.f).push(nom);
+  }
+  indexMemoire.set(chemin, e);
+  operationIndex("readwrite", st => st.put(e, chemin));
+}
+// Racines indexées : le dossier ouvert par « Musique », sinon toutes les sources.
+async function racinesIndex() {
+  const d = dossierDefaut();
+  if (d && d.chemin) return [d.chemin];
+  const sources = await contenuDossier("", true);
+  return sources.map(x => x.file);
+}
+let indexation = null;                           // { faits } pendant la lecture complète
+async function indexerTout(repartir) {
+  if (indexation) return;
+  indexation = { faits: 0 };
+  majEtatIndex();
+  try {
+    await chargerIndex();
+    const racines = await racinesIndex();
+    if (repartir) { indexMemoire.clear(); await operationIndex("readwrite", st => st.clear()); }
+    localStorage.setItem(INDEX_ETAT_CLE, JSON.stringify({ racines, complet: false }));
+    // Parcours en largeur, 3 dossiers à la fois ; un dossier déjà indexé n est pas redemandé (reprise après fermeture).
+    const file = [...racines], vus = new Set();
+    let echecs = 0;
+    while (file.length && indexation) {
+      const lot = file.splice(0, 3).filter(c => !vus.has(c));
+      lot.forEach(c => vus.add(c));
+      await Promise.all(lot.map(async c => {
+        let e = indexMemoire.get(c);
+        if (!e) {
+          try { noterIndex(c, await listerKodi(c)); e = indexMemoire.get(c); }
+          catch (err) { echecs++; indexation.erreurs = (indexation.erreurs || []).concat([c + " : " + err.message]); return; }
+        }
+        for (const n of e.d) file.push(c + n + "/");
+        indexation.faits++;
+      }));
+      if (echecs > 20) throw new Error("Kodi ne répond pas");
+      majEtatIndex();
+    }
+    localStorage.setItem(INDEX_ETAT_CLE, JSON.stringify({ racines, complet: !echecs, date: Date.now() }));
+  } catch (e) { /* reprise au prochain démarrage */ }
+  indexation = null;
+  majEtatIndex();
+}
+function resumeIndex() {
+  if (indexation) return `Lecture en cours : ${indexation.faits} dossiers lus…`;
+  const e = etatIndex();
+  let morceaux = 0;
+  indexMemoire.forEach(v => morceaux += v.f.length);
+  const taille = `${indexMemoire.size} dossiers, ${morceaux} morceaux`;
+  if (e.complet) return `${taille} — lu le ${new Date(e.date).toLocaleDateString("fr-FR")}`;
+  return indexMemoire.size ? `Incomplet (${taille}) — reprise au prochain démarrage` : "Pas encore lu";
+}
+function majEtatIndex() {
+  const el = document.querySelector("[data-etat-index]");
+  if (el) el.textContent = resumeIndex();
+}
+// Au démarrage : lecture complète si elle n a jamais abouti, ou si le dossier par défaut a changé.
+async function verifierIndex() {
+  await chargerIndex();
+  const e = etatIndex(), racines = await racinesIndex().catch(() => null);
+  if (!racines) return;
+  if (!e.complet || JSON.stringify(e.racines) !== JSON.stringify(racines)) indexerTout(JSON.stringify(e.racines) !== JSON.stringify(racines) && !!e.racines);
 }
 
 // ---- Images des dossiers (cover.jpg, folder.jpg…), retenues sur la tablette.
@@ -751,7 +862,9 @@ const vues = {
         <button data-appui-long-reglage><span class="vignette"><span class="case${appuiLongActif() ? " cochee" : ""}">${appuiLongActif() ? "✓" : ""}</span></span>
           <span class="nom">Relire un dossier par appui long (3 s)<br><small style="color:var(--doux)">Pour retrouver une pochette ou des morceaux ajoutés sur le NAS, sans tout relire</small></span></button>
         <button data-vider-memoire><span class="vignette">↻</span>
-          <span class="nom">Relire tous les dossiers<br><small style="color:var(--doux)">Relit les listes de dossiers ; les pochettes déjà trouvées sont gardées</small></span></button>`) +
+          <span class="nom">Relire tous les dossiers<br><small style="color:var(--doux)">Relit les listes de dossiers ; les pochettes déjà trouvées sont gardées</small></span></button>
+        <button data-reindexer><span class="vignette">🔍</span>
+          <span class="nom">Relire toute la musique pour la recherche<br><small style="color:var(--doux)" data-etat-index>${echap(resumeIndex())}</small></span></button>`) +
       section("affichage", "🎨", "Apparence", echap(themeActif) + " · dossiers en " + (affichage() === "liste" ? "liste" : "vignettes"), `
         <button data-choisir-theme><span class="vignette">🎨</span>
           <span class="nom">Thème<br><small style="color:var(--doux)">${echap(themeEnregistre())}${themeActif !== themeEnregistre() ? " — tiré au hasard aujourd’hui : " + echap(themeActif) : ""}</small></span><span class="duree">›</span></button>
@@ -781,7 +894,7 @@ const vues = {
       `</div>` + (dossiers.length ? "" : `<div class="message">Pas de sous-dossier.</div>`) + `</div>`;
   },
   async recherche(texte) {
-    // Recherche dans les dossiers déjà lus et retenus sur la tablette (pas de médiathèque Kodi : tout passe par les dossiers).
+    // Recherche dans l index de toute la musique (lu en arrière-plan), sans médiathèque Kodi.
     if (texte != null) texteRecherche = texte;
     contenu.innerHTML = `<input class="recherche" id="champ" placeholder="Artiste, album ou titre…" value="${echap(texteRecherche)}"><div id="resultats"></div>`;
     const champ = $("champ");
@@ -790,29 +903,29 @@ const vues = {
       const v = champ.value.trim(), zone = $("resultats");
       texteRecherche = champ.value;
       if (v.length < 2) { zone.innerHTML = ""; return; }
+      // Pas d ordre alphabétique imposé par les mots : « hero 4 » trouve « 4 Hero ».
       const mots = normaliser(v).split(/\s+/).filter(Boolean);
       const correspond = label => { const n = normaliser(label); return mots.every(m => n.includes(m)); };
       const dossiers = new Map(), morceaux = new Map();
-      for (const [cle, liste] of Object.entries(cacheDossiers)) {
-        if (cle === SOURCES || !Array.isArray(liste)) continue;
-        for (const f of liste) {
-          if (f.filetype === "directory") { if (!dossiers.has(f.file) && correspond(f.label)) dossiers.set(f.file, f); }
-          else if (!morceaux.has(f.file) && correspond(sansExtension(f.label))) morceaux.set(f.file, f);
-        }
-      }
+      indexMemoire.forEach((e, c) => {
+        for (const n of e.d) if (correspond(n)) dossiers.set(c + n + "/", { file: c + n + "/", label: n });
+        for (const n of e.f) if (correspond(sansExtension(n))) morceaux.set(c + n, { file: c + n, label: n });
+      });
       const ds = [...dossiers.values()].sort((a, b) => a.label.localeCompare(b.label, "fr")).slice(0, 80);
       const ms = [...morceaux.values()].sort((a, b) => a.label.localeCompare(b.label, "fr")).slice(0, 80);
+      const trop = dossiers.size > 80 || morceaux.size > 80
+        ? `<div class="message" style="padding:12px"><small>${dossiers.size} dossiers et ${morceaux.size} morceaux trouvés : 80 au plus de chaque sont affichés, précisez la recherche.</small></div>` : "";
       const parent = f => nomDossier(f.file.slice(0, f.file.replace(/\/+$/, "").lastIndexOf("/") + 1));
       zone.innerHTML =
         (ds.length ? `<div class="mosaique" style="margin-top:16px">` + ds.map(d => `<button data-dossier="${echap(d.file)}" data-nom="${echap(d.label)}">
           <span class="image" data-image="${echap(d.file)}">📁</span><span class="legende">${echap(d.label)}<br><small style="color:var(--doux)">${echap(parent(d))}</small></span></button>`).join("") + `</div>` : "") +
         (ms.length ? `<div class="liste" style="margin-top:16px">` + ms.map(m => `<button data-lire-morceau="${echap(m.file)}">
           <span class="nom">${echap(sansExtension(m.label))}<br><small style="color:var(--doux)">${echap(parent(m))}</small></span><span class="duree">▶</span></button>`).join("") + `</div>` : "") +
-        (ds.length || ms.length ? "" : `<div class="message">Aucun résultat.<br><small>La recherche porte sur les ${Object.keys(cacheDossiers).length} dossiers déjà parcourus.</small></div>`);
+        (ds.length || ms.length ? trop : `<div class="message">Aucun résultat.<br><small>${echap(resumeIndex())}</small></div>`);
       activerMosaique(); majRails();
     };
     champ.addEventListener("input", () => { clearTimeout(minuterie); minuterie = setTimeout(chercher, 250); });
-    if (texteRecherche) chercher();
+    chargerIndex().then(() => { if (texteRecherche && $("champ") === champ) chercher(); });
     champ.focus();
   }
 };
@@ -964,10 +1077,13 @@ document.addEventListener("click", e => {
   else if (d.lireMorceau) {
     // Morceau trouvé par la recherche : lecture de son dossier à partir de ce morceau.
     const f = d.lireMorceau, dossier = f.slice(0, f.lastIndexOf("/") + 1);
-    const liste = (cacheDossiers[dossier] || []).filter(x => x.filetype !== "directory").map(x => x.file);
+    const e = indexMemoire.get(dossier);
+    const liste = e ? e.f.map(n => dossier + n)
+                    : (cacheDossiers[dossier] || []).filter(x => x.filetype !== "directory").map(x => x.file);
     const n = liste.indexOf(f);
     lire(n >= 0 ? liste.map(x => ({ file: x })) : [{ file: f }], Math.max(n, 0)).catch(erreur);
   }
+
   else if (d.lireFichier) lire(etat.dossierCourant.morceaux.map(f => ({ file: f })), +d.lireFichier).catch(erreur);
   else if (d.aller !== undefined && etat.joueur !== null) rpc("Player.GoTo", { playerid: etat.joueur, to: +d.aller }).then(() => setTimeout(actualiser, 300)).catch(() => {});
   else if (d.choisirDefaut !== undefined) ouvrir(() => vues.choisirDossier());
@@ -1002,6 +1118,7 @@ document.addEventListener("click", e => {
     Object.keys(imagesDossiers).forEach(k => { if (!imagesDossiers[k]) delete imagesDossiers[k]; });
     try { localStorage.setItem(IMAGES_CLE, JSON.stringify(imagesDossiers)); } catch (e) {}
     placeMusique = null; b.querySelector(".nom").innerHTML = "Listes effacées ✓ — relues à la prochaine ouverture"; }
+  else if (d.reindexer !== undefined) { if (!indexation) indexerTout(true); }
   else if (d.cmd) commande(d.cmd);
 });
 
@@ -1212,7 +1329,8 @@ function majBas() {
 setInterval(() => { if (!document.hidden) actualiser(); }, 2000);
 
 // Démarrage : « En cours » si quelque chose joue, sinon « Musique ».
-actualiser().then(() => allerVers(etat.joueur !== null ? "encours" : "artistes")).then(chargerSources);
+actualiser().then(() => allerVers(etat.joueur !== null ? "encours" : "artistes")).then(chargerSources)
+  .then(() => setTimeout(verifierIndex, 5000));
 </script>
 </body>
 </html>

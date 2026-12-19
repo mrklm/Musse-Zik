@@ -3,6 +3,17 @@
 Toutes les modifications notables de ce projet sont documentées dans ce fichier.  
 Le format est inspiré de *Keep a Changelog* et le versionnement suit une logique sémantique pragmatique.
 
+## [0.4.0] – 2026-12-19
+
+### Ajouté
+
+- Lecture complète de la musique en arrière-plan pour la recherche (index des dossiers et morceaux gardé dans IndexedDB) : lancée seule au démarrage si elle n'a jamais abouti ou si le dossier par défaut a changé, reprise après fermeture, relançable dans les paramètres.
+- La recherche porte sur toute la musique ; au-delà de 80 résultats, le nombre total est indiqué.
+
+### Corrigé
+
+- Les listes de lecture (.m3u) et archives ne sont plus présentées comme des dossiers.
+
 ## [0.3.0] – 2026-12-19
 
 ### Modifié
