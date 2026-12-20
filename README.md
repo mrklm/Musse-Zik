@@ -29,11 +29,9 @@ Grande pochette, liste de lecture avec le morceau joué en surbrillance, curseur
 
 ### Musique
 
-Dossiers en vignettes (pochettes trouvées dans chaque dossier), barre alphabétique à gauche.
+Dossiers en vignettes (pochettes trouvées dans chaque dossier), barre alphabétique à gauche pour sauter à une lettre.
 
-![Musique : dossiers en vignettes](captures/musique-vignettes.jpg)
-
-![Musique : saut à une lettre avec la barre alphabétique](captures/musique-alphabet.jpg)
+![Musique : dossiers en vignettes et barre alphabétique](captures/musique.jpg)
 
 Un album s'ouvre avec sa pochette et ses titres ; « ▶ Tout lire » lance tout l'album, un titre touché lance la lecture à partir de lui.
 
@@ -43,7 +41,7 @@ Un album s'ouvre avec sa pochette et ses titres ; « ▶ Tout lire » lance tout
 
 Dans toute la musique (noms de dossiers et de morceaux), sans médiathèque Kodi.
 
-![Recherche « jazz »](captures/recherche.jpg)
+![Recherche « dub »](captures/recherche.jpg)
 
 ### Paramètres et thèmes
 
