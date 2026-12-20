@@ -106,7 +106,7 @@
   /* minmax(0,1fr) : des titres très longs ne doivent pas élargir la liste au-delà de l écran (la flèche en sortait). */
   .en-cours { display:grid; grid-template-columns:minmax(0,1fr) 56px minmax(0,1fr); gap:10px; height:100%; }
   .en-cours.repliee { grid-template-columns:minmax(0,1fr) 56px; }
-  .en-cours.vue-album { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:24px; }
+  /* Vue d un album : même disposition que « En cours », flèche comprise. */
   #contenu.plein { overflow-x:hidden; }
   .vue-album .zone-liste .entete-vue { margin:0 66px 10px 0; }
   .vue-album .zone-liste .entete-vue h2 { color:var(--texte); font-size:22px; white-space:normal; }
@@ -242,7 +242,7 @@ window.addEventListener("error", e => { const c = document.getElementById("conte
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.message).replace(/</g, "&lt;")}</small></div>`; });
 window.addEventListener("unhandledrejection", e => { const c = document.getElementById("contenu");
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.reason).replace(/</g, "&lt;")}</small></div>`; });
-// Musse-Zik 0.4.2 : télécommande Kodi (raspizik). Les identifiants sont demandés (ou retenus) par le menu de la tablette.
+// Musse-Zik 0.4.3 : télécommande Kodi (raspizik). Les identifiants sont demandés (ou retenus) par le menu de la tablette.
 const KODI = "http://192.168.1.58:8080";
 
 // ---- Thèmes (BG fond, PANEL barres, FIELD champs, FG texte, FIELD_FG texte des champs, ACCENT)
@@ -827,6 +827,7 @@ const vues = {
       contenu.classList.add("plein");
       contenu.innerHTML = `<div class="en-cours vue-album">
         <div class="zone-pochette"><div class="sans-pochette">♪</div></div>
+        <button class="replier" data-replier title="Masquer la liste des titres">›</button>
         <div class="zone-liste">
           <div class="entete-vue"><h2>${echap(titre || nomDossier(chemin))}</h2><button class="action" data-lire-dossier="${echap(chemin)}">▶ Tout lire</button></div>
           <div class="defile liste">` +
@@ -1096,10 +1097,13 @@ document.addEventListener("click", e => {
   else if (d.oublierDefaut !== undefined) { localStorage.removeItem(DEFAUT_CLE); placeMusique = null; afficher(() => vues.parametres(), "parametres"); }
   else if (d.affichage !== undefined) { localStorage.setItem(AFFICHAGE_CLE, affichage() === "liste" ? "vignettes" : "liste"); placeMusique = null; afficher(() => vues.parametres(), "parametres"); }
   else if (d.replier !== undefined) {
-    const v = contenu.querySelector(".en-cours"), repliee = v.classList.toggle("repliee");
-    localStorage.setItem(REPLI_CLE, repliee ? "1" : "0");
-    b.textContent = repliee ? "‹" : "›"; b.title = (repliee ? "Afficher" : "Masquer") + " la liste de lecture";
-    if (!repliee) { const c = $("liste-lecture").querySelector(".courant"); if (c) c.scrollIntoView({ block: "center" }); }
+    const v = contenu.querySelector(".en-cours"), repliee = v.classList.toggle("repliee"), album = v.classList.contains("vue-album");
+    // Album : la liste des titres est toujours dépliée à l ouverture (choix non retenu).
+    if (!album) localStorage.setItem(REPLI_CLE, repliee ? "1" : "0");
+    b.textContent = repliee ? "‹" : "›"; b.title = (repliee ? "Afficher" : "Masquer") + (album ? " la liste des titres" : " la liste de lecture");
+    const c = !repliee && $("liste-lecture")?.querySelector(".courant");
+    if (c) c.scrollIntoView({ block: "center" });
+    majRails();
   }
   else if (d.section) {
     const o = sectionsOuvertes(); o[d.section] = !o[d.section]; localStorage.setItem(SECTIONS_CLE, JSON.stringify(o));

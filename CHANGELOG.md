@@ -3,6 +3,12 @@
 Toutes les modifications notables de ce projet sont documentées dans ce fichier.  
 Le format est inspiré de *Keep a Changelog* et le versionnement suit une logique sémantique pragmatique.
 
+## [0.4.3] – 2026-12-20
+
+### Ajouté
+
+- Vue d'un album : flèche pour masquer la liste des titres, comme dans « En cours » (toujours dépliée à l'ouverture).
+
 ## [0.4.2] – 2026-12-20
 
 ### Corrigé
