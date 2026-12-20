@@ -15,6 +15,46 @@ Elle parcourt la musique **par dossiers** (sans médiathèque Kodi) et pilote la
 - Relecture ciblée d'un dossier par appui long (option des paramètres).
 - Seize thèmes de couleurs.
 
+## Captures d'écran
+
+Prises sur la tablette (1280×800).
+
+### En cours
+
+Grande pochette, liste de lecture avec le morceau joué en surbrillance, curseur de défilement façon fader. La flèche au centre masque la liste.
+
+![En cours](captures/en-cours.jpg)
+
+![En cours, liste de lecture masquée](captures/en-cours-repliee.jpg)
+
+### Musique
+
+Dossiers en vignettes (pochettes trouvées dans chaque dossier), barre alphabétique à gauche.
+
+![Musique : dossiers en vignettes](captures/musique-vignettes.jpg)
+
+![Musique : saut à une lettre avec la barre alphabétique](captures/musique-alphabet.jpg)
+
+Un album s'ouvre avec sa pochette et ses titres ; « ▶ Tout lire » lance tout l'album, un titre touché lance la lecture à partir de lui.
+
+![Vue d'un album](captures/album.jpg)
+
+### Recherche
+
+Dans toute la musique (noms de dossiers et de morceaux), sans médiathèque Kodi.
+
+![Recherche « jazz »](captures/recherche.jpg)
+
+### Paramètres et thèmes
+
+![Paramètres](captures/parametres.jpg)
+
+![Choix du thème](captures/themes.jpg)
+
+| Thème clair | Thème « Pouêt » |
+|---|---|
+| ![Thème clair Latte Vanille](captures/theme-clair.jpg) | ![Thème Chewing-gum Océan](captures/theme-pouet.jpg) |
+
 ## Utilisation
 
 1. Dans Kodi : *Paramètres → Services → Contrôle* → activer « Autoriser le contrôle à distance via HTTP » (port 8080 par défaut), avec un nom d'utilisateur et un mot de passe.
