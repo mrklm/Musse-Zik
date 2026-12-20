@@ -242,7 +242,7 @@ window.addEventListener("error", e => { const c = document.getElementById("conte
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.message).replace(/</g, "&lt;")}</small></div>`; });
 window.addEventListener("unhandledrejection", e => { const c = document.getElementById("contenu");
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.reason).replace(/</g, "&lt;")}</small></div>`; });
-// Musse-Zik 0.4.1 : télécommande Kodi (raspizik). Les identifiants sont demandés (ou retenus) par le menu de la tablette.
+// Musse-Zik 0.4.2 : télécommande Kodi (raspizik). Les identifiants sont demandés (ou retenus) par le menu de la tablette.
 const KODI = "http://192.168.1.58:8080";
 
 // ---- Thèmes (BG fond, PANEL barres, FIELD champs, FG texte, FIELD_FG texte des champs, ACCENT)
@@ -1030,7 +1030,9 @@ document.querySelectorAll("nav [data-vue]").forEach(b => b.onclick = () => aller
 $("morceau").onclick = () => allerVers("encours");
 
 // ---- Lecture
+let lancement = 0;   // heure du dernier lancement de lecture
 async function lire(items, position) {
+  lancement = Date.now();
   await rpc("Playlist.Clear", { playlistid: 0 });
   await rpc("Playlist.Add", { playlistid: 0, item: items });
   await rpc("Player.Open", { item: { playlistid: 0, position: position || 0 } });
@@ -1288,6 +1290,9 @@ async function actualiser() {
     const audio = actifs.find(p => p.type === "audio") || actifs[0];
     const app = await rpc("Application.GetProperties", { properties: ["volume", "muted"] });
     etat.volume = app.volume; etat.muet = app.muted;
+    // Au lancement d un album, Kodi vide sa liste puis redémarre : « aucun lecteur » pendant un instant.
+    // On ne l affiche pas (sinon « En cours » s efface puis se reconstruit, flèche comprise).
+    if (!audio && Date.now() - lancement < 5000) return;
     if (!audio) { etat.joueur = null; etat.item = null; etat.enLecture = false; etat.position = -1; etat.temps = etat.total = 0; }
     else {
       etat.joueur = audio.playerid;

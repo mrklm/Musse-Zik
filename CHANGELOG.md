@@ -3,6 +3,12 @@
 Toutes les modifications notables de ce projet sont documentées dans ce fichier.  
 Le format est inspiré de *Keep a Changelog* et le versionnement suit une logique sémantique pragmatique.
 
+## [0.4.2] – 2026-12-20
+
+### Corrigé
+
+- Au lancement d'un album, « En cours » ne s'efface plus un instant (« Rien en lecture ») avant de se reconstruire.
+
 ## [0.4.1] – 2026-12-19
 
 ### Corrigé
