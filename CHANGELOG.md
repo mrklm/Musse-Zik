@@ -3,6 +3,13 @@
 Toutes les modifications notables de ce projet sont documentées dans ce fichier.  
 Le format est inspiré de *Keep a Changelog* et le versionnement suit une logique sémantique pragmatique.
 
+## [0.5.0] – 2026-12-21
+
+### Ajouté
+
+- Paramètres : section « Mixage » avec la case « Table de mixage », qui affiche un bouton en haut.
+- Table de mixage : faders verticaux Master, piste A (la musique) et piste B (pas encore reliée). Volume envoyé à Kodi = Master × piste A ; le curseur du bas règle le Master.
+
 ## [0.4.3] – 2026-12-20
 
 ### Ajouté

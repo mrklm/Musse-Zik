@@ -14,6 +14,7 @@ Elle parcourt la musique **par dossiers** (sans médiathèque Kodi) et pilote la
 - Vignettes, dossiers et positions de défilement gardés sur l'appareil.
 - Relecture ciblée d'un dossier par appui long (option des paramètres).
 - Seize thèmes de couleurs.
+- **Table de mixage** (option des paramètres, section « Mixage ») : Master, piste A (la musique) et piste B (pas encore reliée). Le volume envoyé à Kodi vaut Master × piste A.
 
 ## Captures d'écran
 
