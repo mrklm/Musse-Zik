@@ -214,14 +214,18 @@
   .tranche.master .nom-piste { color:var(--accent); }
   .tranche .valeur { font-size:18px; color:var(--doux); font-variant-numeric:tabular-nums; }
   .tranche .note { font-size:13px; color:var(--doux); text-align:center; padding:0 8px; min-height:2.4em; }
-  .rail-v { flex:1; min-height:160px; width:80px; position:relative; touch-action:none; cursor:pointer; }
-  .rail-v::before { content:""; position:absolute; left:35px; top:14px; bottom:14px; width:10px; border-radius:5px;
-                    background:#050505; border:1px solid #333; box-shadow:inset 0 2px 3px #000; }
-  .rail-v .graduation { position:absolute; left:8px; right:8px; height:1px; background:var(--bord); }
-  .rail-v .capuchon { position:absolute; left:12px; width:56px; height:28px; margin-top:-14px; border-radius:5px; border:1px solid #777;
-                      background:linear-gradient(180deg, transparent 12px, #fff 12px, #fff 15px, transparent 15px),
-                                 linear-gradient(90deg, #8a8a8a, #4a4a4a 45%, #3a3a3a 55%, #6a6a6a);
-                      box-shadow:0 3px 6px #000; pointer-events:none; }
+  /* Faders : même rail et même capuchon que les barres de défilement (couleurs du thème) */
+  .rail-v { flex:1; min-height:200px; width:60px; position:relative; touch-action:none; cursor:pointer;
+            border-radius:30px; background:var(--fond); box-shadow:inset 0 0 0 1px var(--bord); }
+  .rail-v::before { content:""; position:absolute; left:28px; top:38px; bottom:38px; width:4px; border-radius:2px; background:var(--panneau); }
+  .rail-v .graduation { position:absolute; left:14px; right:14px; height:1px; background:var(--bord); }
+  .rail-v .capuchon { position:absolute; left:4px; width:52px; height:76px; margin-top:-38px; border-radius:7px; pointer-events:none;
+    background:
+      linear-gradient(180deg, transparent 35px, var(--accent) 35px, var(--accent) 41px, transparent 41px),
+      repeating-linear-gradient(180deg, color-mix(in srgb, var(--texte) 78%, var(--panneau)) 0 5px,
+                                        color-mix(in srgb, var(--texte) 50%, var(--panneau)) 5px 7px);
+    border:1px solid color-mix(in srgb, var(--texte) 35%, var(--panneau));
+    box-shadow:0 4px 8px rgba(0,0,0,.5), inset 0 1px 0 color-mix(in srgb, var(--texte) 40%, transparent), inset 0 -2px 0 rgba(0,0,0,.25); }
 </style>
 </head>
 <body>
@@ -1354,10 +1358,11 @@ $("progression").addEventListener("click", e => {
 
 // Faders verticaux de la table de mixage (capture du pointeur : le doigt peut sortir du rail)
 let faderTenu = null, minuterieMix = null;
+const DEMI_CAPUCHON = 38;   // capuchon de 76 px, comme celui des barres de défilement
 function placerCapuchon(rail, v) {
-  const h = rail.clientHeight - 28, y = 14 + (1 - v / 100) * h;
+  const h = rail.clientHeight - 2 * DEMI_CAPUCHON, y = DEMI_CAPUCHON + (1 - v / 100) * h;
   rail.querySelector(".capuchon").style.top = y + "px";
-  rail.querySelectorAll(".graduation").forEach(g => g.style.top = (14 + (1 - g.dataset.grad / 100) * h) + "px");
+  rail.querySelectorAll(".graduation").forEach(g => g.style.top = (DEMI_CAPUCHON + (1 - g.dataset.grad / 100) * h) + "px");
 }
 function majFaders() {
   const rails = contenu.querySelectorAll(".rail-v");
@@ -1371,8 +1376,8 @@ function majFaders() {
   });
 }
 function valeurFader(rail, e) {
-  const r = rail.getBoundingClientRect(), h = r.height - 28;
-  return Math.round(Math.min(100, Math.max(0, (1 - (e.clientY - r.top - 14) / h) * 100)));
+  const r = rail.getBoundingClientRect(), h = r.height - 2 * DEMI_CAPUCHON;
+  return Math.round(Math.min(100, Math.max(0, (1 - (e.clientY - r.top - DEMI_CAPUCHON) / h) * 100)));
 }
 function appliquerFader(cle, v, fin) {
   const t = contenu.querySelector(`[data-valeur="${cle}"]`); if (t) t.textContent = v;

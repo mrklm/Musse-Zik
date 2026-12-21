@@ -8,7 +8,7 @@ Le format est inspiré de *Keep a Changelog* et le versionnement suit une logiqu
 ### Ajouté
 
 - Paramètres : section « Mixage » avec la case « Table de mixage », qui affiche un bouton en haut.
-- Table de mixage : faders verticaux Master, piste A (la musique) et piste B (pas encore reliée). Volume envoyé à Kodi = Master × piste A ; le curseur du bas règle le Master.
+- Table de mixage : faders verticaux (même capuchon que les barres de défilement) Master, piste A (la musique) et piste B (pas encore reliée). Volume envoyé à Kodi = Master × piste A ; le curseur du bas règle le Master.
 
 ## [0.4.3] – 2026-12-20
 
