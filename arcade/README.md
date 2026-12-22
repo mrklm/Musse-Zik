@@ -39,4 +39,10 @@ Les vignettes des pochettes (180 px) sont fabriquées au fur et à mesure et gar
 
 ## Licence
 
-GPLv3.
+GPL v3 — voir [LICENSE](../LICENSE).
+
+💡 Pourquoi ce projet est-il sous licence libre ?
+
+Ce projet s'inscrit dans la philosophie du logiciel libre, promue par des associations comme April.
+
+Le partage des connaissances et des outils est essentiel pour une société numérique plus juste et transparente.
