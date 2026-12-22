@@ -1,0 +1,42 @@
+# Musse-Zik Arcade
+
+Lecteur de musique façon jeu d'arcade, pour une borne RetroPie à deux joueurs.
+
+L'écran est coupé verticalement : la **piste A** (joueur A, manette 1) à gauche, la **piste B** (joueur B, manette 2) à droite. Chaque joueur parcourt la musique en mosaïque de pochettes (ou en liste dans un album).
+
+## Déroulé
+
+1. Logo, puis **PUSH START**.
+2. **Solo** : choisissez un morceau, il se joue ; le bandeau du haut affiche le décompte du temps restant pour mettre le morceau suivant.
+3. **À deux (relais)** : le second joueur rejoint avec Start. Celui qui n'a pas mis le morceau en cours doit préparer le suivant ; les rôles s'échangent à chaque morceau.
+4. **Joker** : si personne n'a choisi de suivant, un morceau est tiré au hasard (et, à deux, le retardataire prend une marque).
+
+Start + Select (ou Échap au clavier) : quitter.
+
+## Commandes
+
+| Manette | Action |
+|---|---|
+| Joystick | se déplacer |
+| Bouton haut gauche | choisir (morceau) / ouvrir (dossier) |
+| Bouton bas gauche | ouvrir le dossier |
+| Bouton bas droite | remonter |
+
+Au clavier (essais sur PC) : joueur A = Z Q S D, E, X, C, F1 ; joueur B = flèches, Entrée, Maj droite, Retour arrière, F2.
+
+## Installation
+
+Python 3.7 ou plus, pygame (1.9 ou 2), et `mpv` ou `ffplay` pour le son (`ffprobe` pour la durée).
+
+Réglages : copier `arcade.exemple.json` en `arcade.json` et indiquer le dossier de la musique.
+
+```
+./lancer.sh              # fenêtre
+./lancer.sh --plein-ecran
+```
+
+Les vignettes des pochettes (180 px) sont fabriquées au fur et à mesure et gardées dans `~/.cache/musse-zik-arcade/vignettes`.
+
+## Licence
+
+GPLv3.

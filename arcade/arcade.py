@@ -1,0 +1,956 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+# Musse-Zik Arcade : lecteur de musique façon jeu d'arcade, pour la borne RetroPie.
+# Écran coupé verticalement : piste A (joueur A, manette 1) à gauche, piste B (joueur B, manette 2) à droite.
+# Solo : on choisit un morceau, puis le suivant pendant le décompte.
+# À deux (« relais ») : celui qui n'a pas mis le morceau en cours doit préparer le suivant.
+# Compatible Python 3.7 / pygame 1.9 (Raspbian 10 de la borne) et pygame 2 (PC de développement).
+import argparse
+import hashlib
+import json
+import os
+import random
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+import pygame  # noqa: E402
+
+VERSION = "0.1.0"
+ICI = os.path.dirname(os.path.abspath(__file__))
+
+# Surface de travail : la résolution de la borne (5:4). Ailleurs, l'image est mise à l'échelle.
+L, H = 1280, 1024
+LARG_PANNEAU = L // 2
+HAUT_BANDEAU = 210
+HAUT_ENTETE = 60
+COLONNES = 3
+CELLULE_L, CELLULE_H = LARG_PANNEAU // COLONNES, 232
+TAILLE_VIGNETTE = 180
+HAUT_LIGNE = 52
+REPETITION_DELAI, REPETITION_PAS = 0.35, 0.09
+
+EXT_AUDIO = (".mp3", ".flac", ".ogg", ".oga", ".m4a", ".aac", ".wav", ".opus", ".wma", ".aif", ".aiff")
+EXT_IMAGE = (".jpg", ".jpeg", ".png")
+NOMS_POCHETTE = ("cover", "folder", "front", "album", "pochette")
+
+COUL = {
+    "fond": (16, 16, 20), "panneau": (28, 28, 34), "champ": (44, 44, 54), "texte": (236, 236, 240),
+    "doux": (140, 140, 155), "alerte": (235, 75, 80), "A": (255, 140, 26), "B": (46, 196, 255),
+    "joker": (190, 120, 255),
+}
+POLICES = {
+    False: ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"],
+    True: ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"],
+}
+
+CONFIG_DEFAUT = {
+    "musique": os.path.expanduser("~/RetroPie/musique"),
+    "plein_ecran": False,
+    "cache": os.path.expanduser("~/.cache/musse-zik-arcade"),
+    "joker": True,
+    # Numéro de manette (ordre de détection) de chaque joueur.
+    "manettes": {"A": 0, "B": 1},
+    # Numéros des boutons (Xin-Mo de la borne : rangée du haut 0 1 2, rangée du bas 3 4 5).
+    "boutons": {"choisir": 0, "ouvrir": 3, "remonter": 5, "select": 8, "start": 9},
+}
+
+DIRECTIONS = {"haut": (0, -1), "bas": (0, 1), "gauche": (-1, 0), "droite": (1, 0)}
+
+
+def autre(joueur):
+    return "B" if joueur == "A" else "A"
+
+
+def lire_config(fichier=None):
+    c = json.loads(json.dumps(CONFIG_DEFAUT))
+    f = fichier or os.environ.get("MZA_CONFIG") or os.path.join(ICI, "arcade.json")
+    if os.path.exists(f):
+        with open(f, encoding="utf-8") as fh:
+            perso = json.load(fh)
+        for k, v in perso.items():
+            if isinstance(v, dict) and isinstance(c.get(k), dict):
+                c[k].update(v)
+            else:
+                c[k] = v
+    for k in ("musique", "cache"):
+        c[k] = os.path.expanduser(c[k])
+    return c
+
+
+def cle_tri(nom):
+    n = nom.lower()
+    for article in ("the ", "les ", "le ", "la ", "l'", "l’"):
+        if n.startswith(article):
+            return n[len(article):]
+    return n
+
+
+def duree_texte(s):
+    s = max(0, int(s + 0.5))
+    return "%d:%02d" % (s // 60, s % 60)
+
+
+# ---------------------------------------------------------------- Bibliothèque (dossiers de musique)
+class Bibliotheque:
+    """Liste les dossiers (gardés en mémoire : le partage du NAS est lent)."""
+
+    def __init__(self, racine):
+        self.racine = racine.rstrip("/") or "/"
+        self.cache = {}
+        self.verrou = threading.Lock()
+
+    def lister(self, chemin):
+        with self.verrou:
+            r = self.cache.get(chemin)
+        if r is not None:
+            return r
+        dossiers, morceaux, images = [], [], []
+        for e in os.scandir(chemin):
+            n = e.name
+            if n.startswith((".", "@", "#")):
+                continue
+            try:
+                est_dossier = e.is_dir()
+            except OSError:
+                continue
+            if est_dossier:
+                dossiers.append(n)
+            else:
+                ext = os.path.splitext(n)[1].lower()
+                if ext in EXT_AUDIO:
+                    morceaux.append(n)
+                elif ext in EXT_IMAGE:
+                    images.append(n)
+        dossiers.sort(key=cle_tri)
+        morceaux.sort(key=str.lower)
+        images.sort(key=str.lower)
+        r = {"d": dossiers, "m": morceaux, "i": images}
+        with self.verrou:
+            self.cache[chemin] = r
+        return r
+
+    def au_hasard(self):
+        """Un morceau tiré au hasard (pour le joker)."""
+        for _ in range(40):
+            c = self.racine
+            for _ in range(8):
+                try:
+                    l = self.lister(c)
+                except OSError:
+                    break
+                if l["m"] and (not l["d"] or random.random() < 0.6):
+                    return os.path.join(c, random.choice(l["m"]))
+                if not l["d"]:
+                    break
+                c = os.path.join(c, random.choice(l["d"]))
+        return None
+
+
+# ---------------------------------------------------------------- Vignettes (pochettes réduites, gardées sur disque)
+def recadrer(img, taille):
+    w, h = img.get_size()
+    c = min(w, h)
+    img = img.subsurface(((w - c) // 2, (h - c) // 2, c, c))
+    try:
+        return pygame.transform.smoothscale(img, (taille, taille))
+    except ValueError:      # image 8 bits : pas de lissage possible
+        return pygame.transform.scale(img, (taille, taille))
+
+
+class Vignettes:
+    """Fabrique les vignettes en arrière-plan (2 à la fois, les plus récentes demandes d'abord)."""
+
+    def __init__(self, biblio, dossier_cache):
+        self.biblio = biblio
+        self.dossier = os.path.join(dossier_cache, "vignettes")
+        os.makedirs(self.dossier, exist_ok=True)
+        self.brutes = {}        # chemin -> Surface non convertie, ou False si aucune image
+        self.pretes = {}        # chemin -> Surface convertie pour l'écran
+        self.demandes = []
+        self.en_attente = set()
+        self.cond = threading.Condition()
+        for _ in range(2):
+            threading.Thread(target=self._travail, daemon=True).start()
+
+    def obtenir(self, chemin):
+        s = self.pretes.get(chemin)
+        if s is not None:
+            return s
+        b = self.brutes.get(chemin)
+        if b is False:
+            return None
+        if b is not None:
+            s = b.convert()
+            self.pretes[chemin] = s
+            return s
+        self.demander(chemin)
+        return None
+
+    def demander(self, chemin):
+        with self.cond:
+            if chemin in self.en_attente or chemin in self.brutes:
+                return
+            self.en_attente.add(chemin)
+            self.demandes.append(chemin)
+            if len(self.demandes) > 60:          # demandes trop anciennes (on a défilé plus loin)
+                self.en_attente.discard(self.demandes.pop(0))
+            self.cond.notify()
+
+    def _travail(self):
+        while True:
+            with self.cond:
+                while not self.demandes:
+                    self.cond.wait()
+                chemin = self.demandes.pop()
+            try:
+                s = self._fabriquer(chemin)
+            except Exception:
+                s = None
+            self.brutes[chemin] = s if s is not None else False
+            with self.cond:
+                self.en_attente.discard(chemin)
+
+    def _cle(self, chemin):
+        # Clé = chemin relatif à la musique : les vignettes faites sur un autre ordinateur restent valables.
+        rel = os.path.relpath(chemin, self.biblio.racine)
+        return os.path.join(self.dossier, hashlib.md5(rel.encode("utf-8", "surrogateescape")).hexdigest())
+
+    def _fabriquer(self, chemin):
+        cle = self._cle(chemin)
+        if os.path.exists(cle + ".jpg"):
+            return pygame.image.load(cle + ".jpg")
+        if os.path.exists(cle + ".aucune"):
+            return None
+        source = self._trouver_image(chemin)
+        if not source:
+            open(cle + ".aucune", "w").close()
+            return None
+        s = recadrer(pygame.image.load(source), TAILLE_VIGNETTE)
+        pygame.image.save(s, cle + ".jpg")
+        return s
+
+    def _trouver_image(self, chemin, profondeur=0):
+        l = self.biblio.lister(chemin)
+        if l["i"]:
+            for n in l["i"]:
+                if os.path.splitext(n)[0].lower() in NOMS_POCHETTE:
+                    return os.path.join(chemin, n)
+            return os.path.join(chemin, l["i"][0])
+        if profondeur < 1:
+            for d in l["d"][:3]:
+                r = self._trouver_image(os.path.join(chemin, d), profondeur + 1)
+                if r:
+                    return r
+        return None
+
+
+# ---------------------------------------------------------------- Lecture du son
+class Morceau:
+    def __init__(self, chemin, joueur):
+        self.chemin = chemin
+        self.joueur = joueur            # "A", "B", ou None pour un joker
+        self.titre = os.path.splitext(os.path.basename(chemin))[0]
+        self.dossier = os.path.basename(os.path.dirname(chemin))
+        self.duree = None
+        threading.Thread(target=self._sonder, daemon=True).start()
+
+    def _sonder(self):
+        if not shutil.which("ffprobe"):
+            return
+        try:
+            r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                self.chemin], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+            self.duree = float(r.stdout.strip())
+        except (ValueError, OSError, subprocess.SubprocessError):
+            pass
+
+
+class Lecteur:
+    """Joue un fichier avec mpv (ou ffplay à défaut) dans un processus à part."""
+
+    def __init__(self):
+        if shutil.which("mpv"):
+            self.commande = ["mpv", "--no-video", "--really-quiet", "--no-terminal"]
+        elif shutil.which("ffplay"):
+            self.commande = ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet"]
+        else:
+            self.commande = None
+        self.proc = None
+        self.debut = 0.0
+
+    def jouer(self, chemin):
+        self.arreter()
+        if not self.commande:
+            return False
+        self.proc = subprocess.Popen(self.commande + [chemin], stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.debut = time.monotonic()
+        return True
+
+    def fini(self):
+        return self.proc is not None and self.proc.poll() is not None
+
+    def ecoule(self):
+        return time.monotonic() - self.debut if self.proc else 0.0
+
+    def arreter(self):
+        p, self.proc = self.proc, None
+        if p and p.poll() is None:
+            p.terminate()
+            try:
+                p.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                p.kill()
+
+
+# ---------------------------------------------------------------- Panneau d'un joueur (moitié d'écran)
+class Entree:
+    __slots__ = ("type", "nom", "chemin")
+
+    def __init__(self, type_, nom, chemin):
+        self.type, self.nom, self.chemin = type_, nom, chemin
+
+
+class Panneau:
+    def __init__(self, app, cote):
+        self.app = app
+        self.cote = cote
+        self.x = 0 if cote == "A" else LARG_PANNEAU
+        self.pile = []
+        self.chemin = None
+        self.entrees = []
+        self.sel = 0
+        self.defil = 0
+        self.mode = "grille"
+        self.chargement = False
+        self.erreur = None
+        self.numero = 0
+
+    def aller(self, chemin, sel=0):
+        self.chemin = chemin
+        self.entrees = []
+        self.sel = sel
+        self.defil = 0
+        self.chargement = True
+        self.erreur = None
+        self.numero += 1
+        numero = self.numero
+
+        def charger():
+            try:
+                l = self.app.biblio.lister(chemin)
+                entrees = ([Entree("d", n, os.path.join(chemin, n)) for n in l["d"]] +
+                           [Entree("m", n, os.path.join(chemin, n)) for n in l["m"]])
+                mode, erreur = ("liste" if l["m"] else "grille"), None
+            except OSError as e:
+                entrees, mode, erreur = [], "liste", "Dossier illisible : %s" % (e.strerror or e)
+            if numero != self.numero:
+                return
+            self.entrees, self.mode, self.erreur = entrees, mode, erreur
+            self.sel = min(self.sel, max(0, len(entrees) - 1))
+            self.chargement = False
+
+        threading.Thread(target=charger, daemon=True).start()
+
+    def courante(self):
+        return self.entrees[self.sel] if 0 <= self.sel < len(self.entrees) else None
+
+    def deplacer(self, dx, dy):
+        n = len(self.entrees)
+        if not n:
+            if dx < 0:
+                self.remonter()
+            return
+        if self.mode == "grille":
+            self.sel = max(0, min(n - 1, self.sel + dx + dy * COLONNES))
+        elif dy:
+            self.sel = max(0, min(n - 1, self.sel + dy))
+        elif dx < 0:
+            self.remonter()
+        else:
+            self.ouvrir()
+
+    def ouvrir(self):
+        e = self.courante()
+        if e and e.type == "d":
+            self.pile.append((self.chemin, self.sel))
+            self.aller(e.chemin)
+
+    def remonter(self):
+        if self.pile:
+            chemin, sel = self.pile.pop()
+            self.aller(chemin, sel)
+
+    def choisir(self):
+        e = self.courante()
+        if not e:
+            return
+        if e.type == "d":
+            self.ouvrir()
+        else:
+            self.app.choisir(self.cote, e.chemin)
+
+
+# ---------------------------------------------------------------- Application
+TOUCHES = {
+    "A": {"z": "haut", "s": "bas", "q": "gauche", "d": "droite", "e": "choisir", "x": "ouvrir", "c": "remonter",
+          "f1": "start", "tab": "select"},
+    "B": {"up": "haut", "down": "bas", "left": "gauche", "right": "droite", "return": "choisir",
+          "right shift": "ouvrir", "backspace": "remonter", "f2": "start", "end": "select"},
+}
+AIDE_CLAVIER = ("Clavier — A : Z Q S D, E choisir, X ouvrir, C remonter, F1 start · "
+                "B : flèches, Entrée choisir, Maj droite ouvrir, Retour arrière remonter, F2 start · Échap : quitter")
+
+
+class App:
+    def __init__(self, config):
+        self.config = config
+        pygame.display.init()
+        pygame.font.init()
+        pygame.joystick.init()
+        self.plein_ecran = bool(config["plein_ecran"])
+        if self.plein_ecran:
+            self.fenetre = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+            pygame.mouse.set_visible(False)
+        else:
+            info = pygame.display.Info()
+            h = min(H, int(info.current_h * 0.9)) if info.current_h and info.current_h > 0 else H
+            self.fenetre = pygame.display.set_mode((int(L * h / H), h))
+        pygame.display.set_caption("Musse-Zik Arcade")
+        self.ecran = self.fenetre if self.fenetre.get_size() == (L, H) else pygame.Surface((L, H))
+        self.cadre = None
+        self.bas = H - (0 if self.plein_ecran else 26)
+
+        self.polices = {}
+        self.textes = {}
+        self.logo = None
+        try:
+            # Logo : l'icône de Musse-Zik (à la racine du dépôt), ou logo.png à côté du programme.
+            logo = os.path.join(ICI, "logo.png")
+            if not os.path.exists(logo):
+                logo = os.path.join(ICI, "..", "icone.png")
+            img = pygame.image.load(logo).convert_alpha()
+            self.logo = pygame.transform.smoothscale(img, (440, 440))
+        except (pygame.error, FileNotFoundError):
+            pass
+
+        self.biblio = Bibliotheque(config["musique"])
+        self.vignettes = Vignettes(self.biblio, config["cache"])
+        self.lecteur = Lecteur()
+        self.panneaux = {"A": Panneau(self, "A"), "B": Panneau(self, "B")}
+        self.musique_ok = os.path.isdir(self.biblio.racine)
+        if self.musique_ok:
+            for p in self.panneaux.values():
+                p.aller(self.biblio.racine)
+
+        # Manettes
+        self.joy_joueur = {}
+        self.manettes = []
+        par_numero = {v: k for k, v in config["manettes"].items()}
+        for i in range(pygame.joystick.get_count()):
+            j = pygame.joystick.Joystick(i)
+            j.init()
+            self.manettes.append(j)
+            if i in par_numero:
+                iid = j.get_instance_id() if hasattr(j, "get_instance_id") else i
+                self.joy_joueur[iid] = par_numero[i]
+        self.bouton_action = {v: k for k, v in config["boutons"].items()}
+        self.axes = {}
+        self.tenu = {}                  # joueur -> [direction, prochaine répétition]
+        self.boutons_tenus = {"A": set(), "B": set()}
+
+        self.etat = "titre"
+        self.t0 = time.monotonic()
+        self.actifs = []
+        self.en_cours = None
+        self.suivant = None
+        self.tour = None
+        self.retards = {"A": 0, "B": 0}
+        self.joker = None
+        self.joker_en_preparation = False
+        self.flash = None
+        self.en_marche = True
+
+    # ---------------------------------------------------------------- Règles du jeu
+    def demarrer(self, joueur):
+        if not self.musique_ok:
+            return
+        self.etat = "partie"
+        self.actifs = [joueur]
+        self.tour = joueur
+        self.preparer_joker()
+
+    def rejoindre(self, joueur):
+        self.actifs.append(joueur)
+        # Le nouveau venu prépare le suivant (sauf si l'autre l'a déjà choisi).
+        if self.en_cours is None or self.en_cours.joueur != joueur:
+            self.tour = joueur
+        self.annoncer("Joueur %s rejoint la partie : mode relais !" % joueur, COUL[joueur])
+
+    def duo(self):
+        return len(self.actifs) == 2
+
+    def choisir(self, cote, chemin):
+        if self.etat != "partie" or cote not in self.actifs:
+            return
+        if self.en_cours is None:
+            self.lancer(Morceau(chemin, cote))
+            return
+        if self.duo() and cote != self.tour:
+            self.annoncer("Pas votre tour : le joueur %s prépare le suivant" % self.tour, COUL["doux"])
+            return
+        if self.suivant and self.suivant.joueur != cote:
+            self.annoncer("Le morceau suivant est déjà choisi", COUL["doux"])
+            return
+        if chemin == self.en_cours.chemin:
+            self.annoncer("Ce morceau est déjà en cours", COUL["doux"])
+            return
+        self.suivant = Morceau(chemin, cote)
+        self.annoncer("Suivant : " + self.suivant.titre, COUL[cote])
+
+    def lancer(self, m):
+        if not self.lecteur.jouer(m.chemin):
+            self.annoncer("Aucun lecteur audio trouvé (mpv ou ffplay)", COUL["alerte"])
+            self.en_cours = None
+            return
+        self.en_cours = m
+        if m.joueur:
+            self.tour = autre(m.joueur) if self.duo() else m.joueur
+        self.preparer_joker()
+
+    def passer(self):
+        m, self.suivant = self.suivant, None
+        if m:
+            self.lancer(m)
+            return
+        en_retard = self.tour if self.duo() else None
+        j, self.joker = self.joker, None
+        if not self.config["joker"] or j is None:
+            self.lecteur.arreter()
+            self.en_cours = None
+            self.annoncer("Plus rien en lecture : choisissez un morceau", COUL["doux"])
+            return
+        j.joker = True
+        self.lancer(j)
+        if en_retard:
+            self.retards[en_retard] += 1
+            self.tour = autre(en_retard)
+            self.annoncer("Joker ! Retard pour le joueur %s" % en_retard, COUL["joker"])
+        else:
+            self.annoncer("Joker ! Morceau tiré au hasard", COUL["joker"])
+
+    def preparer_joker(self):
+        if not self.config["joker"] or self.joker or self.joker_en_preparation:
+            return
+        self.joker_en_preparation = True
+
+        def tirer():
+            try:
+                c = self.biblio.au_hasard()
+                self.joker = Morceau(c, None) if c else None
+            finally:
+                self.joker_en_preparation = False
+
+        threading.Thread(target=tirer, daemon=True).start()
+
+    def annoncer(self, texte, couleur):
+        self.flash = (texte, couleur, time.monotonic() + 2.5)
+
+    def restant(self):
+        m = self.en_cours
+        if not m:
+            return None
+        if m.duree:
+            return m.duree - self.lecteur.ecoule()
+        return None
+
+    # ---------------------------------------------------------------- Commandes
+    def action(self, joueur, action):
+        """Appui sur une commande (manette ou clavier)."""
+        tenus = self.boutons_tenus[joueur]
+        if action in ("start", "select"):
+            tenus.add(action)
+            if {"start", "select"} <= tenus:
+                self.en_marche = False
+                return
+            if action == "start":
+                if self.etat == "titre":
+                    self.demarrer(joueur)
+                elif joueur not in self.actifs:
+                    self.rejoindre(joueur)
+            return
+        if self.etat != "partie" or joueur not in self.actifs:
+            return
+        p = self.panneaux[joueur]
+        if action in DIRECTIONS:
+            p.deplacer(*DIRECTIONS[action])
+            self.tenu[joueur] = [action, time.monotonic() + REPETITION_DELAI]
+        elif action == "choisir":
+            p.choisir()
+        elif action == "ouvrir":
+            p.ouvrir()
+        elif action == "remonter":
+            p.remonter()
+
+    def relacher(self, joueur, action):
+        self.boutons_tenus[joueur].discard(action)
+        t = self.tenu.get(joueur)
+        if t and t[0] == action:
+            del self.tenu[joueur]
+
+    def joueur_de(self, ev):
+        iid = getattr(ev, "instance_id", None)
+        if iid is None:
+            iid = ev.joy
+        return self.joy_joueur.get(iid)
+
+    def evenements(self):
+        for ev in pygame.event.get():
+            if ev.type == pygame.QUIT:
+                self.en_marche = False
+            elif ev.type in (pygame.KEYDOWN, pygame.KEYUP):
+                if ev.key == pygame.K_ESCAPE:
+                    self.en_marche = False
+                    continue
+                nom = pygame.key.name(ev.key)
+                for joueur, touches in TOUCHES.items():
+                    if nom in touches:
+                        if ev.type == pygame.KEYDOWN:
+                            self.action(joueur, touches[nom])
+                        else:
+                            self.relacher(joueur, touches[nom])
+            elif ev.type in (pygame.JOYBUTTONDOWN, pygame.JOYBUTTONUP):
+                joueur, action = self.joueur_de(ev), self.bouton_action.get(ev.button)
+                if joueur and action:
+                    if ev.type == pygame.JOYBUTTONDOWN:
+                        self.action(joueur, action)
+                    else:
+                        self.relacher(joueur, action)
+            elif ev.type == pygame.JOYAXISMOTION and ev.axis in (0, 1):
+                joueur = self.joueur_de(ev)
+                if joueur:
+                    v = -1 if ev.value < -0.5 else (1 if ev.value > 0.5 else 0)
+                    self.axe(joueur, ev.axis, v)
+            elif ev.type == pygame.JOYHATMOTION:
+                joueur = self.joueur_de(ev)
+                if joueur:
+                    x, y = ev.value
+                    self.axe(joueur, 0, x)
+                    self.axe(joueur, 1, -y)
+
+    def axe(self, joueur, axe, v):
+        cle = (joueur, axe)
+        avant = self.axes.get(cle, 0)
+        if v == avant:
+            return
+        self.axes[cle] = v
+        noms = ("gauche", "droite") if axe == 0 else ("haut", "bas")
+        if avant:
+            self.relacher(joueur, noms[0] if avant < 0 else noms[1])
+        if v:
+            self.action(joueur, noms[0] if v < 0 else noms[1])
+
+    def mettre_a_jour(self):
+        maintenant = time.monotonic()
+        for joueur, t in list(self.tenu.items()):
+            if maintenant >= t[1] and joueur in self.actifs:
+                self.panneaux[joueur].deplacer(*DIRECTIONS[t[0]])
+                t[1] = maintenant + REPETITION_PAS
+        if self.etat == "partie" and self.en_cours and self.lecteur.fini():
+            self.passer()
+        if self.flash and maintenant > self.flash[2]:
+            self.flash = None
+
+    # ---------------------------------------------------------------- Dessin
+    def police(self, taille, gras=False):
+        cle = (taille, gras)
+        f = self.polices.get(cle)
+        if f is None:
+            for chemin in POLICES[gras]:
+                if os.path.exists(chemin):
+                    f = pygame.font.Font(chemin, taille)
+                    break
+            else:
+                f = pygame.font.Font(None, int(taille * 1.35))
+                f.set_bold(gras)
+            self.polices[cle] = f
+        return f
+
+    def rendu(self, s, taille, coul, gras=False, largeur=None):
+        cle = (s, taille, coul, gras, largeur)
+        img = self.textes.get(cle)
+        if img is None:
+            f = self.police(taille, gras)
+            if largeur and f.size(s)[0] > largeur:
+                while s and f.size(s + "…")[0] > largeur:
+                    s = s[:-1]
+                s += "…"
+            img = f.render(s, True, coul)
+            if len(self.textes) > 800:
+                self.textes.clear()
+            self.textes[cle] = img
+        return img
+
+    def texte(self, s, taille, coul, pos, ancre="topleft", gras=False, largeur=None):
+        img = self.rendu(s, taille, coul, gras, largeur)
+        r = img.get_rect(**{ancre: pos})
+        self.ecran.blit(img, r)
+        return r
+
+    def voile(self, rect, couleur, alpha):
+        s = pygame.Surface(rect.size, pygame.SRCALPHA)
+        s.fill(couleur + (alpha,))
+        self.ecran.blit(s, rect.topleft)
+
+    def clignote(self, periode=1.0):
+        return int(time.monotonic() * 2 / periode) % 2 == 0
+
+    def dessiner(self):
+        self.ecran.fill(COUL["fond"])
+        if self.etat == "titre":
+            self.dessiner_titre()
+        else:
+            self.dessiner_bandeau()
+            for p in self.panneaux.values():
+                self.dessiner_panneau(p)
+            pygame.draw.line(self.ecran, COUL["champ"], (LARG_PANNEAU, HAUT_BANDEAU), (LARG_PANNEAU, self.bas), 3)
+            if self.flash:
+                texte, coul, _ = self.flash
+                img = self.rendu(texte, 26, COUL["fond"], True, L - 200)
+                r = img.get_rect(center=(L // 2, HAUT_BANDEAU + 30))
+                pygame.draw.rect(self.ecran, coul, r.inflate(40, 20))
+                self.ecran.blit(img, r)
+        if not self.plein_ecran:
+            pygame.draw.rect(self.ecran, COUL["panneau"], (0, self.bas, L, H - self.bas))
+            self.texte(AIDE_CLAVIER, 14, COUL["doux"], (L // 2, self.bas + 13), "center")
+
+    def dessiner_titre(self):
+        t = time.monotonic() - self.t0
+        if self.logo:
+            logo = self.logo
+            if t < 1.2:
+                logo = self.logo.copy()
+                logo.fill((255, 255, 255, int(255 * t / 1.2)), None, pygame.BLEND_RGBA_MULT)
+            self.ecran.blit(logo, logo.get_rect(center=(L // 2, 330)))
+        self.texte("MUSSE-ZIK", 92, COUL["texte"], (L // 2, 640), "center", True)
+        self.texte("ARCADE", 44, COUL["A"], (L // 2, 720), "center", True)
+        if not self.musique_ok:
+            self.texte("Dossier de musique introuvable :", 26, COUL["alerte"], (L // 2, 830), "center", True)
+            self.texte(self.biblio.racine, 22, COUL["alerte"], (L // 2, 870), "center", largeur=L - 80)
+        elif t > 1.2 and self.clignote():
+            self.texte("PUSH START", 62, COUL["texte"], (L // 2, 850), "center", True)
+        self.texte("1 ou 2 joueurs  ·  Start + Select : quitter", 22, COUL["doux"], (L // 2, 950), "center")
+        self.texte("v" + VERSION, 16, COUL["doux"], (L - 16, self.bas - 10), "bottomright")
+
+    def dessiner_bandeau(self):
+        pygame.draw.rect(self.ecran, COUL["panneau"], (0, 0, L, HAUT_BANDEAU))
+        pygame.draw.line(self.ecran, COUL["champ"], (0, HAUT_BANDEAU - 1), (L, HAUT_BANDEAU - 1), 2)
+        m = self.en_cours
+        if not m:
+            msg = "Choisissez un morceau pour commencer" if not self.duo() else \
+                  "Le premier qui choisit un morceau lance la partie"
+            self.texte(msg, 36, COUL["texte"], (L // 2, 80), "center", True)
+            if self.clignote():
+                self.texte("▶", 40, COUL[self.actifs[0]] if not self.duo() else COUL["texte"],
+                           (L // 2, 150), "center", True)
+            return
+        coul = COUL[m.joueur] if m.joueur else COUL["joker"]
+        etiquette = "EN COURS · " + ("joueur %s" % m.joueur if m.joueur else "JOKER")
+        self.texte(etiquette, 18, coul, (24, 14), gras=True)
+        self.texte(m.titre, 38, COUL["texte"], (24, 38), gras=True, largeur=880)
+        self.texte(m.dossier, 22, COUL["doux"], (24, 88), largeur=880)
+
+        restant = self.restant()
+        urgent = restant is not None and restant < 30 and not self.suivant
+        if restant is not None:
+            chrono = duree_texte(restant)
+        else:
+            chrono = duree_texte(self.lecteur.ecoule())
+        coul_chrono = COUL["alerte"] if urgent and self.clignote(0.5) else COUL["texte"]
+        self.texte(chrono, 96, coul_chrono, (L - 24, 4), "topright", True)
+        if restant is None:
+            self.texte("durée inconnue", 16, COUL["doux"], (L - 28, 112), "topright")
+
+        pygame.draw.rect(self.ecran, COUL["champ"], (24, 132, L - 48, 8))
+        if m.duree:
+            avance = min(1.0, self.lecteur.ecoule() / m.duree)
+            pygame.draw.rect(self.ecran, coul, (24, 132, int((L - 48) * avance), 8))
+
+        y = 158
+        if self.suivant:
+            s = self.suivant
+            self.texte("SUIVANT · joueur %s" % s.joueur, 18, COUL[s.joueur], (24, y + 6), gras=True)
+            self.texte(s.titre, 26, COUL["texte"], (250, y), largeur=L - 500)
+        else:
+            if self.duo():
+                msg, c = "Joueur %s : choisissez le morceau suivant !" % self.tour, COUL[self.tour]
+            else:
+                msg, c = "Choisissez le morceau suivant", COUL[self.actifs[0]]
+            if not urgent or self.clignote(0.5):
+                self.texte(msg, 26, c, (24, y), gras=True)
+        if self.duo():
+            self.texte("Retards  A : %d   B : %d" % (self.retards["A"], self.retards["B"]), 20, COUL["doux"],
+                       (L - 24, y + 4), "topright")
+
+    def dessiner_panneau(self, p):
+        zone = pygame.Rect(p.x, HAUT_BANDEAU, LARG_PANNEAU, self.bas - HAUT_BANDEAU)
+        coul = COUL[p.cote]
+        actif = p.cote in self.actifs
+        if not actif:
+            self.texte("JOUEUR %s" % p.cote, 48, coul, (zone.centerx, zone.centery - 60), "center", True)
+            if self.clignote():
+                self.texte("PUSH START", 44, COUL["texte"], (zone.centerx, zone.centery + 20), "center", True)
+            self.texte("pour rejoindre (mode relais)", 22, COUL["doux"], (zone.centerx, zone.centery + 80), "center")
+            return
+
+        # En-tête : lettre du joueur et dossier courant
+        pygame.draw.circle(self.ecran, coul, (p.x + 34, HAUT_BANDEAU + 30), 20)
+        self.texte(p.cote, 26, COUL["fond"], (p.x + 34, HAUT_BANDEAU + 30), "center", True)
+        nom = "Musique" if p.chemin == self.biblio.racine else os.path.basename(p.chemin or "")
+        a_vous = self.duo() and self.tour == p.cote and not self.suivant and self.en_cours
+        self.texte(nom, 24, COUL["texte"], (p.x + 66, HAUT_BANDEAU + 16), gras=True,
+                   largeur=LARG_PANNEAU - (230 if a_vous else 90))
+        if a_vous and self.clignote():
+            self.texte("À VOUS !", 26, coul, (p.x + LARG_PANNEAU - 20, HAUT_BANDEAU + 16), "topright", True)
+
+        contenu = pygame.Rect(p.x, HAUT_BANDEAU + HAUT_ENTETE, LARG_PANNEAU, self.bas - HAUT_BANDEAU - HAUT_ENTETE)
+        if p.chargement:
+            self.texte("Chargement…", 26, COUL["doux"], contenu.center, "center")
+        elif p.erreur:
+            self.texte(p.erreur, 20, COUL["alerte"], contenu.center, "center", largeur=LARG_PANNEAU - 40)
+        elif not p.entrees:
+            self.texte("Dossier vide", 26, COUL["doux"], contenu.center, "center")
+        elif p.mode == "grille":
+            self.dessiner_grille(p, contenu, coul)
+        else:
+            self.dessiner_liste(p, contenu, coul)
+
+        # Relais : cadre autour du joueur qui doit choisir le suivant
+        if a_vous:
+            pygame.draw.rect(self.ecran, coul, zone.inflate(-4, -4), 4)
+
+    def dessiner_grille(self, p, zone, coul):
+        lignes = max(1, zone.height // CELLULE_H)
+        ligne_sel = p.sel // COLONNES
+        if ligne_sel < p.defil:
+            p.defil = ligne_sel
+        elif ligne_sel >= p.defil + lignes:
+            p.defil = ligne_sel - lignes + 1
+        debut = p.defil * COLONNES
+        # Vignettes de la ligne suivante demandées d'avance
+        for e in p.entrees[debut + lignes * COLONNES: debut + (lignes + 1) * COLONNES]:
+            self.vignettes.obtenir(e.chemin)
+        for i, e in enumerate(p.entrees[debut: debut + lignes * COLONNES]):
+            n = debut + i
+            cx = zone.x + (i % COLONNES) * CELLULE_L
+            cy = zone.y + (i // COLONNES) * CELLULE_H
+            case = pygame.Rect(cx + (CELLULE_L - TAILLE_VIGNETTE) // 2, cy + 8, TAILLE_VIGNETTE, TAILLE_VIGNETTE)
+            img = self.vignettes.obtenir(e.chemin) if e.type == "d" else None
+            if img:
+                self.ecran.blit(img, case)
+            else:
+                pygame.draw.rect(self.ecran, COUL["champ"], case)
+                initiale = (cle_tri(e.nom)[:1] or "?").upper()
+                self.texte(initiale if e.type == "d" else "♪", 72, COUL["doux"], case.center, "center", True)
+            choisi = n == p.sel
+            if choisi:
+                pygame.draw.rect(self.ecran, coul, case.inflate(12, 12), 6)
+            self.texte(e.nom, 17, coul if choisi else COUL["texte"], (case.centerx, case.bottom + 8), "midtop",
+                       gras=choisi, largeur=CELLULE_L - 12)
+        self.barre_defilement(zone, p.defil, lignes, (len(p.entrees) + COLONNES - 1) // COLONNES, coul)
+
+    def dessiner_liste(self, p, zone, coul):
+        lignes = max(1, zone.height // HAUT_LIGNE)
+        if p.sel < p.defil:
+            p.defil = p.sel
+        elif p.sel >= p.defil + lignes:
+            p.defil = p.sel - lignes + 1
+        en_cours = self.en_cours.chemin if self.en_cours else None
+        suivant = self.suivant.chemin if self.suivant else None
+        for i, e in enumerate(p.entrees[p.defil: p.defil + lignes]):
+            n = p.defil + i
+            r = pygame.Rect(zone.x + 8, zone.y + i * HAUT_LIGNE, LARG_PANNEAU - 28, HAUT_LIGNE - 4)
+            choisi = n == p.sel
+            if choisi:
+                self.voile(r, coul, 70)
+                pygame.draw.rect(self.ecran, coul, (r.x, r.y, 6, r.height))
+            if e.type == "d":
+                img = self.vignettes.obtenir(e.chemin)
+                case = pygame.Rect(r.x + 14, r.y + 3, 42, 42)
+                if img:
+                    self.ecran.blit(pygame.transform.smoothscale(img, case.size), case)
+                else:
+                    pygame.draw.rect(self.ecran, COUL["champ"], case)
+            else:
+                self.texte("♪", 24, coul if choisi else COUL["doux"], (r.x + 35, r.centery), "center")
+            marque = ""
+            if e.chemin == en_cours:
+                marque = "EN COURS"
+            elif e.chemin == suivant:
+                marque = "SUIVANT"
+            largeur = r.width - 80 - (110 if marque else 0)
+            nom = os.path.splitext(e.nom)[0] if e.type == "m" else e.nom
+            self.texte(nom, 21, COUL["texte"], (r.x + 68, r.centery), "midleft", gras=choisi, largeur=largeur)
+            if marque:
+                self.texte(marque, 15, coul, (r.right - 8, r.centery), "midright", True)
+        self.barre_defilement(zone, p.defil, lignes, len(p.entrees), coul)
+
+    def barre_defilement(self, zone, defil, visibles, total, coul):
+        if total <= visibles:
+            return
+        rail = pygame.Rect(zone.right - 10, zone.y + 4, 6, zone.height - 8)
+        pygame.draw.rect(self.ecran, COUL["champ"], rail)
+        h = max(30, rail.height * visibles // total)
+        y = rail.y + (rail.height - h) * defil // max(1, total - visibles)
+        pygame.draw.rect(self.ecran, coul, (rail.x, y, rail.width, h))
+
+    def presenter(self):
+        if self.ecran is not self.fenetre:
+            fw, fh = self.fenetre.get_size()
+            k = min(fw / L, fh / H)
+            taille = (int(L * k), int(H * k))
+            if self.cadre is None or self.cadre.get_size() != taille:
+                self.cadre = pygame.Surface(taille)
+            pygame.transform.smoothscale(self.ecran, taille, self.cadre)
+            self.fenetre.fill((0, 0, 0))
+            self.fenetre.blit(self.cadre, ((fw - taille[0]) // 2, (fh - taille[1]) // 2))
+        pygame.display.flip()
+
+    # ---------------------------------------------------------------- Boucle
+    def etape(self):
+        self.evenements()
+        self.mettre_a_jour()
+        self.dessiner()
+        self.presenter()
+
+    def boucle(self):
+        horloge = pygame.time.Clock()
+        try:
+            while self.en_marche:
+                self.etape()
+                horloge.tick(30)
+        finally:
+            self.lecteur.arreter()
+            pygame.quit()
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Musse-Zik Arcade : lecteur de musique à deux joueurs.")
+    ap.add_argument("--musique", help="dossier de la musique")
+    ap.add_argument("--plein-ecran", action="store_true", help="plein écran (borne)")
+    ap.add_argument("--config", help="fichier de réglages (par défaut : arcade.json à côté du programme)")
+    args = ap.parse_args()
+    config = lire_config(args.config)
+    if args.musique:
+        config["musique"] = os.path.expanduser(args.musique)
+    if args.plein_ecran:
+        config["plein_ecran"] = True
+    App(config).boucle()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

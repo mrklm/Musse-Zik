@@ -66,6 +66,10 @@ Dans toute la musique (noms de dossiers et de morceaux), sans médiathèque Kodi
 
 Une version installable comme interface web de Kodi (accessible depuis n'importe quel navigateur du réseau) est prévue.
 
+## Musse-Zik Arcade
+
+Le dossier [`arcade/`](arcade/) contient un second programme : un lecteur de musique façon jeu d'arcade pour une borne RetroPie à deux joueurs (Python + pygame). Écran coupé en deux pistes A et B, mode solo ou « relais » à deux. Voir son [README](arcade/README.md).
+
 ## Licence
 
 GPL v3 — voir [LICENSE](LICENSE).
