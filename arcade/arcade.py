@@ -20,7 +20,7 @@ import time
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 ICI = os.path.dirname(os.path.abspath(__file__))
 
 # Surface de travail : la résolution de la borne (5:4). Ailleurs, l'image est mise à l'échelle.
@@ -449,6 +449,7 @@ class App:
         self.etat = "titre"
         self.t0 = time.monotonic()
         self.actifs = []
+        self.elimines = set()           # joueurs en GAME OVER personnel (duo), qui peuvent revenir
         self.en_cours = None
         self.suivant = None
         self.tour = None
@@ -464,12 +465,24 @@ class App:
             return
         self.etat = "partie"
         self.actifs = [joueur]
+        self.elimines = set()
         self.tour = joueur
         self.en_cours = self.suivant = None
         self.enchaines = 0
 
     def rejoindre(self, joueur):
         self.actifs.append(joueur)
+        if joueur in self.elimines:
+            # Retour après un GAME OVER : le morceau en attente est annulé, c'est à lui de préparer le suivant.
+            self.elimines.discard(joueur)
+            self.tour = joueur
+            if self.suivant:
+                self.suivant = None
+                self.annoncer("Joueur %s revient : morceau en attente annulé, à lui le suivant !" % joueur,
+                              COUL[joueur])
+            else:
+                self.annoncer("Joueur %s revient dans la partie !" % joueur, COUL[joueur])
+            return
         # Le nouveau venu prépare le suivant (sauf si l'autre l'a déjà choisi).
         if self.en_cours is None or self.en_cours.joueur != joueur:
             self.tour = joueur
@@ -510,17 +523,26 @@ class App:
             self.enchaines += 1
             self.lancer(m)
             return
-        # Silence : la partie est perdue.
+        # Silence.
         self.lecteur.arreter()
         fini = self.en_cours
         self.en_cours = None
+        perdant = self.tour if self.duo() else self.actifs[0]
         if self.duo():
-            raison, coul = "Le joueur %s n'a pas choisi à temps" % self.tour, COUL[self.tour]
-        else:
-            raison, coul = "Aucun morceau suivant", COUL["doux"]
+            # GAME OVER pour ce joueur seulement : l'autre continue seul et relance la musique.
+            self.actifs.remove(perdant)
+            self.elimines.add(perdant)
+            self.tenu.pop(perdant, None)
+            self.tour = self.actifs[0]
+            self.annoncer("GAME OVER joueur %s ! Joueur %s : relancez la musique" % (perdant, self.tour),
+                          COUL[perdant])
+            return
+        # Plus personne en jeu : la partie est perdue.
+        raison, coul = "Le joueur %s n'a pas choisi à temps" % perdant, COUL[perdant]
         self.fin = (raison, coul, self.enchaines, time.monotonic(), fini)
         self.etat = "fin"
         self.actifs = []
+        self.elimines = set()
         self.tenu.clear()
 
     def annoncer(self, texte, couleur):
@@ -688,7 +710,7 @@ class App:
             self.dessiner_bandeau()
             for p in self.panneaux.values():
                 self.dessiner_panneau(p)
-            pygame.draw.line(self.ecran, COUL["champ"], (LARG_PANNEAU, HAUT_BANDEAU), (LARG_PANNEAU, self.bas), 3)
+            self.dessiner_liserets()
             if self.flash:
                 texte, coul, _ = self.flash
                 img = self.rendu(texte, 26, COUL["fond"], True, L - 200)
@@ -698,6 +720,21 @@ class App:
         if not self.plein_ecran:
             pygame.draw.rect(self.ecran, COUL["panneau"], (0, self.bas, L, H - self.bas))
             self.texte(AIDE_CLAVIER, 14, COUL["doux"], (L // 2, self.bas + 13), "center")
+
+    def dessiner_liserets(self):
+        """Liseret aux couleurs de chaque joueur, séparés au milieu par un espace sombre."""
+        ecart = 4
+        haut = self.bas - HAUT_BANDEAU
+        pygame.draw.rect(self.ecran, COUL["fond"], (LARG_PANNEAU - ecart, HAUT_BANDEAU, 2 * ecart, haut))
+        for p in self.panneaux.values():
+            if p.x == 0:
+                r = pygame.Rect(0, HAUT_BANDEAU, LARG_PANNEAU - ecart, haut)
+            else:
+                r = pygame.Rect(LARG_PANNEAU + ecart, HAUT_BANDEAU, L - LARG_PANNEAU - ecart, haut)
+            pygame.draw.rect(self.ecran, COUL[p.cote], r, 2)
+            # Relais : cadre épais autour du joueur qui doit choisir le suivant
+            if self.duo() and self.tour == p.cote and not self.suivant and self.en_cours:
+                pygame.draw.rect(self.ecran, COUL[p.cote], r.inflate(-4, -4), 4)
 
     def dessiner_titre(self):
         t = time.monotonic() - self.t0
@@ -751,8 +788,12 @@ class App:
         pygame.draw.line(self.ecran, COUL["champ"], (0, HAUT_BANDEAU - 1), (L, HAUT_BANDEAU - 1), 2)
         m = self.en_cours
         if not m:
-            msg = "Choisissez un morceau pour commencer" if not self.duo() else \
-                  "Le premier qui choisit un morceau lance la partie"
+            if self.elimines and not self.duo():
+                msg = "Joueur %s : relancez la musique !" % self.actifs[0]
+            elif not self.duo():
+                msg = "Choisissez un morceau pour commencer"
+            else:
+                msg = "Le premier qui choisit un morceau lance la partie"
             self.texte(msg, 36, COUL["texte"], (L // 2, 80), "center", True)
             if self.clignote():
                 self.texte("▶", 40, COUL[self.actifs[0]] if not self.duo() else COUL["texte"],
@@ -807,11 +848,14 @@ class App:
         coul = COUL[p.cote]
         actif = p.cote in self.actifs
         if not actif:
+            elimine = p.cote in self.elimines
+            if elimine:
+                self.texte("GAME OVER", 64, COUL["alerte"], (zone.centerx, zone.centery - 140), "center", True)
             self.texte("JOUEUR %s" % p.cote, 48, coul, (zone.centerx, zone.centery - 60), "center", True)
             if self.clignote():
                 self.texte("PUSH START", 44, COUL["texte"], (zone.centerx, zone.centery + 20), "center", True)
-            self.texte("pour rejoindre (mode relais)", 22, COUL["doux"], (zone.centerx, zone.centery + 80), "center")
-            pygame.draw.rect(self.ecran, coul, zone, 2)  # liseret aux couleurs du joueur
+            self.texte("pour revenir dans la partie" if elimine else "pour rejoindre (mode relais)", 22,
+                       COUL["doux"], (zone.centerx, zone.centery + 80), "center")
             return
 
         # En-tête : lettre du joueur et dossier courant
@@ -835,11 +879,6 @@ class App:
             self.dessiner_grille(p, contenu, coul)
         else:
             self.dessiner_liste(p, contenu, coul)
-
-        # Liseret aux couleurs du joueur ; en relais, cadre épais autour de celui qui doit choisir
-        pygame.draw.rect(self.ecran, coul, zone, 2)
-        if a_vous:
-            pygame.draw.rect(self.ecran, coul, zone.inflate(-4, -4), 4)
 
     def dessiner_grille(self, p, zone, coul):
         lignes = max(1, zone.height // CELLULE_H)

@@ -9,7 +9,8 @@ L'écran est coupé verticalement : la **piste A** (joueur A, manette 1) à gauc
 1. Logo, puis **PUSH START**.
 2. **Solo** : choisissez un morceau, il se joue ; le bandeau du haut affiche le décompte du temps restant pour mettre le morceau suivant.
 3. **À deux (relais)** : le second joueur rejoint avec Start. Celui qui n'a pas mis le morceau en cours doit préparer le suivant ; les rôles s'échangent à chaque morceau.
-4. **GAME OVER** : si personne n'a choisi de suivant à la fin du morceau, c'est le silence et la partie est perdue. L'écran affiche le nombre de morceaux enchaînés ; Start relance une partie.
+4. **GAME OVER d'un joueur** (à deux) : si le joueur qui devait préparer le suivant ne l'a pas fait à temps, c'est le silence et GAME OVER pour lui seul. L'autre continue seul : il relance la musique et met un morceau en attente. Le joueur éliminé revient avec Start : le morceau en attente est annulé et c'est à lui de préparer le suivant ; le relais reprend.
+5. **GAME OVER général** : quand le dernier joueur en jeu laisse passer le silence, la partie est perdue. L'écran affiche le nombre de morceaux enchaînés ; Start relance une partie.
 
 Start + Select (ou Échap au clavier) : quitter.
 

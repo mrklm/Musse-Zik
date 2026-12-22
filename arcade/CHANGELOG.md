@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0] – 2026-12-22
+
+### Ajouté
+
+- GAME OVER par joueur à deux : celui qui n'a pas choisi à temps est éliminé, l'autre continue seul et relance la musique.
+- Retour d'un joueur éliminé avec Start : le morceau en attente est annulé et c'est à lui de préparer le suivant.
+- Liserets séparés au milieu de l'écran, entre les deux joueurs.
+
 ## [0.2.1] – 2026-12-22
 
 ### Modifié
