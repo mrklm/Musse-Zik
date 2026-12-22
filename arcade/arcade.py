@@ -20,7 +20,7 @@ import time
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 ICI = os.path.dirname(os.path.abspath(__file__))
 
 # Surface de travail : la résolution de la borne (5:4). Ailleurs, l'image est mise à l'échelle.
@@ -40,7 +40,7 @@ NOMS_POCHETTE = ("cover", "folder", "front", "album", "pochette")
 
 COUL = {
     "fond": (16, 16, 20), "panneau": (28, 28, 34), "champ": (44, 44, 54), "texte": (236, 236, 240),
-    "doux": (140, 140, 155), "alerte": (235, 75, 80), "A": (255, 140, 26), "B": (46, 196, 255),
+    "doux": (140, 140, 155), "alerte": (235, 75, 80), "A": (45, 125, 255), "B": (230, 40, 55),
 }
 POLICES = {
     False: ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"],
@@ -811,6 +811,7 @@ class App:
             if self.clignote():
                 self.texte("PUSH START", 44, COUL["texte"], (zone.centerx, zone.centery + 20), "center", True)
             self.texte("pour rejoindre (mode relais)", 22, COUL["doux"], (zone.centerx, zone.centery + 80), "center")
+            pygame.draw.rect(self.ecran, coul, zone, 2)  # liseret aux couleurs du joueur
             return
 
         # En-tête : lettre du joueur et dossier courant
@@ -835,7 +836,8 @@ class App:
         else:
             self.dessiner_liste(p, contenu, coul)
 
-        # Relais : cadre autour du joueur qui doit choisir le suivant
+        # Liseret aux couleurs du joueur ; en relais, cadre épais autour de celui qui doit choisir
+        pygame.draw.rect(self.ecran, coul, zone, 2)
         if a_vous:
             pygame.draw.rect(self.ecran, coul, zone.inflate(-4, -4), 4)
 

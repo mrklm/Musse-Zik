@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1] – 2026-12-22
+
+### Modifié
+
+- Couleurs des joueurs : A en bleu, B en rouge.
+- Liseret aux couleurs du joueur autour de chaque moitié d'écran.
+
 ## [0.2.0] – 2026-12-22
 
 ### Ajouté
