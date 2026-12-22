@@ -43,6 +43,6 @@ GPL v3 — voir [LICENSE](../LICENSE).
 
 💡 Pourquoi ce projet est-il sous licence libre ?
 
-Ce projet s'inscrit dans la philosophie du logiciel libre, promue par des associations comme April.
+Ce projet s'inscrit dans la philosophie du logiciel libre, promue par des associations comme [April](https://www.april.org).
 
 Le partage des connaissances et des outils est essentiel pour une société numérique plus juste et transparente.
