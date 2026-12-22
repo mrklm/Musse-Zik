@@ -2,14 +2,14 @@
 
 Lecteur de musique façon jeu d'arcade, pour une borne RetroPie à deux joueurs.
 
-L'écran est coupé verticalement : la **piste A** (joueur A, manette 1) à gauche, la **piste B** (joueur B, manette 2) à droite. Chaque joueur parcourt la musique en mosaïque de pochettes (ou en liste dans un album).
+L'écran est coupé verticalement : la **piste A** (joueur A, manette 1) à gauche, la **piste B** (joueur B, manette 2) à droite. Le bandeau du haut montre la pochette et le décompte du morceau en cours. Chaque joueur parcourt la musique en mosaïque de pochettes (ou en liste dans un album).
 
 ## Déroulé
 
 1. Logo, puis **PUSH START**.
 2. **Solo** : choisissez un morceau, il se joue ; le bandeau du haut affiche le décompte du temps restant pour mettre le morceau suivant.
 3. **À deux (relais)** : le second joueur rejoint avec Start. Celui qui n'a pas mis le morceau en cours doit préparer le suivant ; les rôles s'échangent à chaque morceau.
-4. **Joker** : si personne n'a choisi de suivant, un morceau est tiré au hasard (et, à deux, le retardataire prend une marque).
+4. **GAME OVER** : si personne n'a choisi de suivant à la fin du morceau, c'est le silence et la partie est perdue. L'écran affiche le nombre de morceaux enchaînés ; Start relance une partie.
 
 Start + Select (ou Échap au clavier) : quitter.
 

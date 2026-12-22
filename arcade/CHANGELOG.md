@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.0] – 2026-12-22
+
+### Ajouté
+
+- Pochette du morceau en cours dans le bandeau du haut.
+- Écran GAME OVER quand aucun morceau suivant n'a été choisi : raison, dernier morceau et nombre de morceaux enchaînés ; Start relance une partie.
+
+### Retiré
+
+- Joker (morceau tiré au hasard) et compteur de retards : sans morceau suivant, c'est le silence.
+
 ## [0.1.0] – 2026-12-22
 
 ### Ajouté

@@ -1,7 +1,6 @@
 {
   "musique": "/chemin/vers/la/musique",
   "plein_ecran": false,
-  "joker": true,
   "manettes": {"A": 0, "B": 1},
   "boutons": {"choisir": 0, "ouvrir": 3, "remonter": 5, "select": 8, "start": 9}
 }

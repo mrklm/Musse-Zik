@@ -4,6 +4,7 @@
 # Écran coupé verticalement : piste A (joueur A, manette 1) à gauche, piste B (joueur B, manette 2) à droite.
 # Solo : on choisit un morceau, puis le suivant pendant le décompte.
 # À deux (« relais ») : celui qui n'a pas mis le morceau en cours doit préparer le suivant.
+# Pas de suivant à la fin du morceau : silence, GAME OVER.
 # Compatible Python 3.7 / pygame 1.9 (Raspbian 10 de la borne) et pygame 2 (PC de développement).
 import argparse
 import hashlib
@@ -19,7 +20,7 @@ import time
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 ICI = os.path.dirname(os.path.abspath(__file__))
 
 # Surface de travail : la résolution de la borne (5:4). Ailleurs, l'image est mise à l'échelle.
@@ -40,7 +41,6 @@ NOMS_POCHETTE = ("cover", "folder", "front", "album", "pochette")
 COUL = {
     "fond": (16, 16, 20), "panneau": (28, 28, 34), "champ": (44, 44, 54), "texte": (236, 236, 240),
     "doux": (140, 140, 155), "alerte": (235, 75, 80), "A": (255, 140, 26), "B": (46, 196, 255),
-    "joker": (190, 120, 255),
 }
 POLICES = {
     False: ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"],
@@ -51,7 +51,6 @@ CONFIG_DEFAUT = {
     "musique": os.path.expanduser("~/RetroPie/musique"),
     "plein_ecran": False,
     "cache": os.path.expanduser("~/.cache/musse-zik-arcade"),
-    "joker": True,
     # Numéro de manette (ordre de détection) de chaque joueur.
     "manettes": {"A": 0, "B": 1},
     # Numéros des boutons (Xin-Mo de la borne : rangée du haut 0 1 2, rangée du bas 3 4 5).
@@ -132,22 +131,6 @@ class Bibliotheque:
         with self.verrou:
             self.cache[chemin] = r
         return r
-
-    def au_hasard(self):
-        """Un morceau tiré au hasard (pour le joker)."""
-        for _ in range(40):
-            c = self.racine
-            for _ in range(8):
-                try:
-                    l = self.lister(c)
-                except OSError:
-                    break
-                if l["m"] and (not l["d"] or random.random() < 0.6):
-                    return os.path.join(c, random.choice(l["m"]))
-                if not l["d"]:
-                    break
-                c = os.path.join(c, random.choice(l["d"]))
-        return None
 
 
 # ---------------------------------------------------------------- Vignettes (pochettes réduites, gardées sur disque)
@@ -252,7 +235,7 @@ class Vignettes:
 class Morceau:
     def __init__(self, chemin, joueur):
         self.chemin = chemin
-        self.joueur = joueur            # "A", "B", ou None pour un joker
+        self.joueur = joueur            # "A" ou "B"
         self.titre = os.path.splitext(os.path.basename(chemin))[0]
         self.dossier = os.path.basename(os.path.dirname(chemin))
         self.duree = None
@@ -469,9 +452,9 @@ class App:
         self.en_cours = None
         self.suivant = None
         self.tour = None
-        self.retards = {"A": 0, "B": 0}
-        self.joker = None
-        self.joker_en_preparation = False
+        self.enchaines = 0              # morceaux enchaînés sans silence (le score)
+        self.fin = None                 # (raison, couleur, score, heure) de la dernière partie
+        self.pochettes = {}             # pochettes du bandeau (vignettes agrandies)
         self.flash = None
         self.en_marche = True
 
@@ -482,7 +465,8 @@ class App:
         self.etat = "partie"
         self.actifs = [joueur]
         self.tour = joueur
-        self.preparer_joker()
+        self.en_cours = self.suivant = None
+        self.enchaines = 0
 
     def rejoindre(self, joueur):
         self.actifs.append(joueur)
@@ -518,44 +502,26 @@ class App:
             self.en_cours = None
             return
         self.en_cours = m
-        if m.joueur:
-            self.tour = autre(m.joueur) if self.duo() else m.joueur
-        self.preparer_joker()
+        self.tour = autre(m.joueur) if self.duo() else m.joueur
 
     def passer(self):
         m, self.suivant = self.suivant, None
         if m:
+            self.enchaines += 1
             self.lancer(m)
             return
-        en_retard = self.tour if self.duo() else None
-        j, self.joker = self.joker, None
-        if not self.config["joker"] or j is None:
-            self.lecteur.arreter()
-            self.en_cours = None
-            self.annoncer("Plus rien en lecture : choisissez un morceau", COUL["doux"])
-            return
-        j.joker = True
-        self.lancer(j)
-        if en_retard:
-            self.retards[en_retard] += 1
-            self.tour = autre(en_retard)
-            self.annoncer("Joker ! Retard pour le joueur %s" % en_retard, COUL["joker"])
+        # Silence : la partie est perdue.
+        self.lecteur.arreter()
+        fini = self.en_cours
+        self.en_cours = None
+        if self.duo():
+            raison, coul = "Le joueur %s n'a pas choisi à temps" % self.tour, COUL[self.tour]
         else:
-            self.annoncer("Joker ! Morceau tiré au hasard", COUL["joker"])
-
-    def preparer_joker(self):
-        if not self.config["joker"] or self.joker or self.joker_en_preparation:
-            return
-        self.joker_en_preparation = True
-
-        def tirer():
-            try:
-                c = self.biblio.au_hasard()
-                self.joker = Morceau(c, None) if c else None
-            finally:
-                self.joker_en_preparation = False
-
-        threading.Thread(target=tirer, daemon=True).start()
+            raison, coul = "Aucun morceau suivant", COUL["doux"]
+        self.fin = (raison, coul, self.enchaines, time.monotonic(), fini)
+        self.etat = "fin"
+        self.actifs = []
+        self.tenu.clear()
 
     def annoncer(self, texte, couleur):
         self.flash = (texte, couleur, time.monotonic() + 2.5)
@@ -580,6 +546,9 @@ class App:
             if action == "start":
                 if self.etat == "titre":
                     self.demarrer(joueur)
+                elif self.etat == "fin":
+                    if time.monotonic() - self.fin[3] > 1.5:
+                        self.demarrer(joueur)
                 elif joueur not in self.actifs:
                     self.rejoindre(joueur)
             return
@@ -713,6 +682,8 @@ class App:
         self.ecran.fill(COUL["fond"])
         if self.etat == "titre":
             self.dessiner_titre()
+        elif self.etat == "fin":
+            self.dessiner_fin()
         else:
             self.dessiner_bandeau()
             for p in self.panneaux.values():
@@ -746,6 +717,35 @@ class App:
         self.texte("1 ou 2 joueurs  ·  Start + Select : quitter", 22, COUL["doux"], (L // 2, 950), "center")
         self.texte("v" + VERSION, 16, COUL["doux"], (L - 16, self.bas - 10), "bottomright")
 
+    def dessiner_fin(self):
+        raison, coul, score, heure, dernier = self.fin
+        t = time.monotonic() - heure
+        self.texte("GAME OVER", 120, COUL["alerte"], (L // 2, 300), "center", True)
+        self.texte(raison, 34, coul, (L // 2, 420), "center", True, largeur=L - 80)
+        if dernier:
+            self.texte("Dernier morceau : " + dernier.titre, 24, COUL["doux"], (L // 2, 480), "center",
+                       largeur=L - 120)
+        self.texte("Morceaux enchaînés", 28, COUL["doux"], (L // 2, 580), "center")
+        self.texte(str(score), 110, COUL["texte"], (L // 2, 680), "center", True)
+        if t > 1.5 and self.clignote():
+            self.texte("PUSH START", 62, COUL["texte"], (L // 2, 850), "center", True)
+        self.texte("Start + Select : quitter", 22, COUL["doux"], (L // 2, 950), "center")
+
+    def pochette(self, m, taille):
+        """Pochette du dossier d'un morceau, agrandie pour le bandeau (None tant qu'elle n'est pas prête)."""
+        dossier = os.path.dirname(m.chemin)
+        cle = (dossier, taille)
+        s = self.pochettes.get(cle)
+        if s is None:
+            img = self.vignettes.obtenir(dossier)
+            if img is None:
+                return None
+            s = pygame.transform.smoothscale(img, (taille, taille))
+            if len(self.pochettes) > 20:
+                self.pochettes.clear()
+            self.pochettes[cle] = s
+        return s
+
     def dessiner_bandeau(self):
         pygame.draw.rect(self.ecran, COUL["panneau"], (0, 0, L, HAUT_BANDEAU))
         pygame.draw.line(self.ecran, COUL["champ"], (0, HAUT_BANDEAU - 1), (L, HAUT_BANDEAU - 1), 2)
@@ -758,11 +758,19 @@ class App:
                 self.texte("▶", 40, COUL[self.actifs[0]] if not self.duo() else COUL["texte"],
                            (L // 2, 150), "center", True)
             return
-        coul = COUL[m.joueur] if m.joueur else COUL["joker"]
-        etiquette = "EN COURS · " + ("joueur %s" % m.joueur if m.joueur else "JOKER")
-        self.texte(etiquette, 18, coul, (24, 14), gras=True)
-        self.texte(m.titre, 38, COUL["texte"], (24, 38), gras=True, largeur=880)
-        self.texte(m.dossier, 22, COUL["doux"], (24, 88), largeur=880)
+        coul = COUL[m.joueur]
+        case = pygame.Rect(16, 12, 132, 132)
+        img = self.pochette(m, case.width)
+        if img:
+            self.ecran.blit(img, case)
+        else:
+            pygame.draw.rect(self.ecran, COUL["champ"], case)
+            self.texte("♪", 64, COUL["doux"], case.center, "center", True)
+        pygame.draw.rect(self.ecran, coul, case.inflate(6, 6), 3)
+        x = case.right + 22
+        self.texte("EN COURS · joueur %s" % m.joueur, 18, coul, (x, 14), gras=True)
+        self.texte(m.titre, 38, COUL["texte"], (x, 38), gras=True, largeur=L - x - 340)
+        self.texte(m.dossier, 22, COUL["doux"], (x, 88), largeur=L - x - 340)
 
         restant = self.restant()
         urgent = restant is not None and restant < 30 and not self.suivant
@@ -775,12 +783,12 @@ class App:
         if restant is None:
             self.texte("durée inconnue", 16, COUL["doux"], (L - 28, 112), "topright")
 
-        pygame.draw.rect(self.ecran, COUL["champ"], (24, 132, L - 48, 8))
+        pygame.draw.rect(self.ecran, COUL["champ"], (x, 132, L - 24 - x, 8))
         if m.duree:
             avance = min(1.0, self.lecteur.ecoule() / m.duree)
-            pygame.draw.rect(self.ecran, coul, (24, 132, int((L - 48) * avance), 8))
+            pygame.draw.rect(self.ecran, coul, (x, 132, int((L - 24 - x) * avance), 8))
 
-        y = 158
+        y = 162
         if self.suivant:
             s = self.suivant
             self.texte("SUIVANT · joueur %s" % s.joueur, 18, COUL[s.joueur], (24, y + 6), gras=True)
@@ -792,9 +800,7 @@ class App:
                 msg, c = "Choisissez le morceau suivant", COUL[self.actifs[0]]
             if not urgent or self.clignote(0.5):
                 self.texte(msg, 26, c, (24, y), gras=True)
-        if self.duo():
-            self.texte("Retards  A : %d   B : %d" % (self.retards["A"], self.retards["B"]), 20, COUL["doux"],
-                       (L - 24, y + 4), "topright")
+        self.texte("Enchaînés : %d" % self.enchaines, 20, COUL["doux"], (L - 24, y + 4), "topright")
 
     def dessiner_panneau(self, p):
         zone = pygame.Rect(p.x, HAUT_BANDEAU, LARG_PANNEAU, self.bas - HAUT_BANDEAU)
