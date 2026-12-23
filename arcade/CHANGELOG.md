@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.0] – 2026-12-23
+
+### Ajouté
+
+- Mode Solo (`--solo`), sans jeu, comme la télécommande de la tablette : « Tout lire » pour un album ou un artiste, lecture à partir d'un titre, vue « En cours » avec la liste de lecture, pause, précédent et suivant.
+
 ## [0.4.0] – 2026-12-23
 
 ### Ajouté

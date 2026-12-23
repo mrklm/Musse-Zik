@@ -20,7 +20,7 @@ import time
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 ICI = os.path.dirname(os.path.abspath(__file__))
 
 # Surface de travail : la résolution de la borne (5:4). Ailleurs, l'image est mise à l'échelle.
@@ -54,7 +54,8 @@ CONFIG_DEFAUT = {
     # Numéro de manette (ordre de détection) de chaque joueur.
     "manettes": {"A": 0, "B": 1},
     # Numéros des boutons (Xin-Mo de la borne : rangée du haut 0 1 2, rangée du bas 3 4 5).
-    "boutons": {"choisir": 0, "ouvrir": 3, "remonter": 5, "select": 8, "start": 9},
+    "boutons": {"choisir": 0, "ouvrir": 3, "remonter": 5, "select": 8, "start": 9,
+                "precedent": 1, "suivant": 2, "pause": 4},      # ces trois-là : mode Solo seulement
 }
 
 # Pupitre de la borne, relevé sur photo : centre de chaque bouton (par numéro) par rapport au joystick.
@@ -303,6 +304,8 @@ class Entree:
 
 
 class Panneau:
+    colonnes = COLONNES
+
     def __init__(self, app, cote):
         self.app = app
         self.cote = cote
@@ -330,8 +333,7 @@ class Panneau:
         def charger():
             try:
                 l = self.app.biblio.lister(chemin)
-                entrees = ([Entree("d", n, os.path.join(chemin, n)) for n in l["d"]] +
-                           [Entree("m", n, os.path.join(chemin, n)) for n in l["m"]])
+                entrees = self.entrees_de(chemin, l)
                 mode, erreur = ("liste" if l["m"] else "grille"), None
             except OSError as e:
                 entrees, mode, erreur = [], "liste", "Dossier illisible : %s" % (e.strerror or e)
@@ -343,6 +345,10 @@ class Panneau:
 
         threading.Thread(target=charger, daemon=True).start()
 
+    def entrees_de(self, chemin, l):
+        return ([Entree("d", n, os.path.join(chemin, n)) for n in l["d"]] +
+                [Entree("m", n, os.path.join(chemin, n)) for n in l["m"]])
+
     def courante(self):
         return self.entrees[self.sel] if 0 <= self.sel < len(self.entrees) else None
 
@@ -353,7 +359,7 @@ class Panneau:
                 self.remonter()
             return
         if self.mode == "grille":
-            self.sel = max(0, min(n - 1, self.sel + dx + dy * COLONNES))
+            self.sel = max(0, min(n - 1, self.sel + dx + dy * self.colonnes))
         elif dy:
             self.sel = max(0, min(n - 1, self.sel + dy))
         elif dx < 0:
@@ -394,6 +400,12 @@ AIDE_CLAVIER = ("Clavier — A : Z Q S D, E choisir, X ouvrir, C remonter, F1 st
 
 
 class App:
+    sous_titre = "ARCADE"
+    aide_titre = "1 ou 2 joueurs  ·  Start + Select : quitter"
+    aide_clavier = AIDE_CLAVIER
+    touches = TOUCHES
+    libelles = LIBELLES
+
     def __init__(self, config):
         self.config = config
         pygame.display.init()
@@ -613,7 +625,7 @@ class App:
                     self.en_marche = False
                     continue
                 nom = pygame.key.name(ev.key)
-                for joueur, touches in TOUCHES.items():
+                for joueur, touches in self.touches.items():
                     if nom in touches:
                         if ev.type == pygame.KEYDOWN:
                             self.action(joueur, touches[nom])
@@ -724,7 +736,7 @@ class App:
                 self.ecran.blit(img, r)
         if not self.plein_ecran:
             pygame.draw.rect(self.ecran, COUL["panneau"], (0, self.bas, L, H - self.bas))
-            self.texte(AIDE_CLAVIER, 14, COUL["doux"], (L // 2, self.bas + 13), "center")
+            self.texte(self.aide_clavier, 14, COUL["doux"], (L // 2, self.bas + 13), "center")
 
     def dessiner_liserets(self):
         """Liseret aux couleurs de chaque joueur, séparés au milieu par un espace sombre."""
@@ -750,14 +762,14 @@ class App:
                 logo.fill((255, 255, 255, int(255 * t / 1.2)), None, pygame.BLEND_RGBA_MULT)
             self.ecran.blit(logo, logo.get_rect(center=(L // 2, 180)))
         self.texte("MUSSE-ZIK", 76, COUL["texte"], (L // 2, 400), "center", True)
-        self.texte("ARCADE", 38, COUL["A"], (L // 2, 468), "center", True)
+        self.texte(self.sous_titre, 38, COUL["A"], (L // 2, 468), "center", True)
         if not self.musique_ok:
             self.texte("Dossier de musique introuvable :", 26, COUL["alerte"], (L // 2, 820), "center", True)
             self.texte(self.biblio.racine, 22, COUL["alerte"], (L // 2, 860), "center", largeur=L - 80)
         elif t > 1.2 and self.clignote():
             self.texte("PUSH START", 62, COUL["texte"], (L // 2, 840), "center", True)
         self.dessiner_pupitre("A", (L // 2, 640))
-        self.texte("1 ou 2 joueurs  ·  Start + Select : quitter", 22, COUL["doux"], (L // 2, 960), "center")
+        self.texte(self.aide_titre, 22, COUL["doux"], (L // 2, 960), "center")
         self.texte("v" + VERSION, 16, COUL["doux"], (L - 16, self.bas - 10), "bottomright")
 
     def dessiner_pupitre(self, joueur, centre):
@@ -792,7 +804,7 @@ class App:
         ecrire("Se déplacer", 24, jx, jy + 98)
         for numero, (dx, dy) in PLAN_BOUTONS.items():
             x, y = jx + dx, jy + dy
-            action = LIBELLES.get(self.bouton_action.get(numero))
+            action = self.libelles.get(self.bouton_action.get(numero))
             rond((120, 60, 10), x + 3, y + 5, 38)
             rond((225, 225, 230), x, y, 38)
             rond((70, 70, 75), x, y, 31)
@@ -931,19 +943,19 @@ class App:
 
     def dessiner_grille(self, p, zone, coul):
         lignes = max(1, zone.height // CELLULE_H)
-        ligne_sel = p.sel // COLONNES
+        ligne_sel = p.sel // p.colonnes
         if ligne_sel < p.defil:
             p.defil = ligne_sel
         elif ligne_sel >= p.defil + lignes:
             p.defil = ligne_sel - lignes + 1
-        debut = p.defil * COLONNES
+        debut = p.defil * p.colonnes
         # Vignettes de la ligne suivante demandées d'avance
-        for e in p.entrees[debut + lignes * COLONNES: debut + (lignes + 1) * COLONNES]:
+        for e in p.entrees[debut + lignes * p.colonnes: debut + (lignes + 1) * p.colonnes]:
             self.vignettes.obtenir(e.chemin)
-        for i, e in enumerate(p.entrees[debut: debut + lignes * COLONNES]):
+        for i, e in enumerate(p.entrees[debut: debut + lignes * p.colonnes]):
             n = debut + i
-            cx = zone.x + (i % COLONNES) * CELLULE_L
-            cy = zone.y + (i // COLONNES) * CELLULE_H
+            cx = zone.x + (i % p.colonnes) * CELLULE_L
+            cy = zone.y + (i // p.colonnes) * CELLULE_H
             case = pygame.Rect(cx + (CELLULE_L - TAILLE_VIGNETTE) // 2, cy + 8, TAILLE_VIGNETTE, TAILLE_VIGNETTE)
             img = self.vignettes.obtenir(e.chemin) if e.type == "d" else None
             if img:
@@ -951,13 +963,13 @@ class App:
             else:
                 pygame.draw.rect(self.ecran, COUL["champ"], case)
                 initiale = (cle_tri(e.nom)[:1] or "?").upper()
-                self.texte(initiale if e.type == "d" else "♪", 72, COUL["doux"], case.center, "center", True)
+                self.texte({"d": initiale, "t": "▶"}.get(e.type, "♪"), 72, COUL["doux"], case.center, "center", True)
             choisi = n == p.sel
             if choisi:
                 pygame.draw.rect(self.ecran, coul, case.inflate(12, 12), 6)
             self.texte(e.nom, 17, coul if choisi else COUL["texte"], (case.centerx, case.bottom + 8), "midtop",
                        gras=choisi, largeur=CELLULE_L - 12)
-        self.barre_defilement(zone, p.defil, lignes, (len(p.entrees) + COLONNES - 1) // COLONNES, coul)
+        self.barre_defilement(zone, p.defil, lignes, (len(p.entrees) + p.colonnes - 1) // p.colonnes, coul)
 
     def dessiner_liste(self, p, zone, coul):
         lignes = max(1, zone.height // HAUT_LIGNE)
@@ -969,7 +981,7 @@ class App:
         suivant = self.suivant.chemin if self.suivant else None
         for i, e in enumerate(p.entrees[p.defil: p.defil + lignes]):
             n = p.defil + i
-            r = pygame.Rect(zone.x + 8, zone.y + i * HAUT_LIGNE, LARG_PANNEAU - 28, HAUT_LIGNE - 4)
+            r = pygame.Rect(zone.x + 8, zone.y + i * HAUT_LIGNE, zone.width - 28, HAUT_LIGNE - 4)
             choisi = n == p.sel
             if choisi:
                 self.voile(r, coul, 70)
@@ -982,7 +994,7 @@ class App:
                 else:
                     pygame.draw.rect(self.ecran, COUL["champ"], case)
             else:
-                self.texte("♪", 24, coul if choisi else COUL["doux"], (r.x + 35, r.centery), "center")
+                self.texte("▶" if e.type == "t" else "♪", 24, coul if choisi else COUL["doux"], (r.x + 35, r.centery), "center")
             marque = ""
             if e.chemin == en_cours:
                 marque = "EN COURS"
@@ -1038,6 +1050,7 @@ def main():
     ap = argparse.ArgumentParser(description="Musse-Zik Arcade : lecteur de musique à deux joueurs.")
     ap.add_argument("--musique", help="dossier de la musique")
     ap.add_argument("--plein-ecran", action="store_true", help="plein écran (borne)")
+    ap.add_argument("--solo", action="store_true", help="mode Solo : albums et titres, sans jeu")
     ap.add_argument("--config", help="fichier de réglages (par défaut : arcade.json à côté du programme)")
     args = ap.parse_args()
     config = lire_config(args.config)
@@ -1045,7 +1058,11 @@ def main():
         config["musique"] = os.path.expanduser(args.musique)
     if args.plein_ecran:
         config["plein_ecran"] = True
-    App(config).boucle()
+    if args.solo:
+        from solo import Solo
+        Solo(config).boucle()
+    else:
+        App(config).boucle()
 
 
 if __name__ == "__main__":

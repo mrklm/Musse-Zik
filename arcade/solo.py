@@ -1,0 +1,477 @@
+# -*- coding: utf-8 -*-
+# Musse-Zik Solo : lecteur simple pour la borne, sur le modèle de la télécommande de la tablette.
+# Pas de jeu : on lance un album complet (« Tout lire ») ou un titre, et la lecture s'enchaîne.
+# Lancé par « arcade.py --solo » ; reprend la navigation et le dessin de l'Arcade.
+import json
+import os
+import shutil
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+
+import pygame
+
+import arcade
+from arcade import COUL, DIRECTIONS, H, L, App, Entree, Panneau, duree_texte, recadrer
+
+HAUT_TETE = 64
+HAUT_BARRE = 150
+TAILLE_GRANDE = 460
+MAX_TITRES = 3000
+
+
+# ---------------------------------------------------------------- Lecture (un seul mpv, qui enchaîne la liste)
+class LecteurMpv:
+    def __init__(self):
+        self.disponible = bool(shutil.which("mpv"))
+        self.proc = None
+        self.sock = None
+        self.dossier = tempfile.mkdtemp(prefix="musse-zik-")
+        self.pret = threading.Event()
+        self.verrou = threading.Lock()
+        self.liste = []
+        self.index = {}
+        self.numero = 0
+        self.oublier()
+        if self.disponible:
+            threading.Thread(target=self._demarrer, daemon=True).start()
+
+    def oublier(self):
+        self.chemin, self.temps, self.duree, self.pause, self.actif = None, 0.0, None, False, False
+
+    def _demarrer(self):
+        adresse = os.path.join(self.dossier, "mpv")
+        self.proc = subprocess.Popen(
+            ["mpv", "--idle=yes", "--no-video", "--no-terminal", "--really-quiet", "--gapless-audio=weak",
+             "--input-ipc-server=" + adresse],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(100):
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                s.connect(adresse)
+                break
+            except OSError:
+                s.close()
+                time.sleep(0.1)
+        else:
+            return
+        self.sock = s
+        threading.Thread(target=self._ecouter, args=(s,), daemon=True).start()
+        for i, nom in enumerate(("path", "duration", "pause", "idle-active")):
+            self.commander("observe_property", i + 1, nom)
+        self.pret.set()
+
+    def commander(self, *commande, **options):
+        s = self.sock
+        if not s:
+            return
+        try:
+            s.sendall((json.dumps(dict(options, command=commande)) + "\n").encode("utf-8"))
+        except OSError:
+            pass
+
+    def _ecouter(self, s):
+        reste = b""
+        while True:
+            try:
+                recu = s.recv(65536)
+            except OSError:
+                recu = b""
+            if not recu:
+                break
+            lignes = (reste + recu).split(b"\n")
+            reste = lignes.pop()
+            for ligne in lignes:
+                try:
+                    self._noter(json.loads(ligne.decode("utf-8", "surrogateescape")))
+                except ValueError:
+                    pass
+        # mpv s'est arrêté : il sera relancé à la prochaine lecture.
+        self.pret.clear()
+        self.sock = None
+        self.oublier()
+
+    def _noter(self, m):
+        if m.get("event") == "property-change":
+            v = m.get("data")
+            if m["name"] == "path":
+                self.chemin, self.temps = v, 0.0
+            elif m["name"] == "duration":
+                self.duree = v
+            elif m["name"] == "pause":
+                self.pause = bool(v)
+            else:
+                self.actif = not v
+        elif m.get("request_id") == 100 and m.get("error") == "success":
+            self.temps = m.get("data") or 0.0
+
+    @property
+    def position(self):
+        """Rang du titre joué dans la liste, ou None."""
+        return self.index.get(self.chemin) if self.actif else None
+
+    def lire(self, liste, n=0):
+        if not self.disponible or not liste:
+            return False
+        with self.verrou:
+            if not self.pret.is_set() and self.proc and self.proc.poll() is not None:
+                self._demarrer()
+            if not self.pret.wait(10):
+                return False
+            self.liste = list(liste)
+            self.index = {c: i for i, c in enumerate(self.liste)}
+            # Le reste de la liste, à partir du titre choisi, passe par un fichier .m3u8.
+            ancien = os.path.join(self.dossier, "%d.m3u8" % (self.numero - 1))
+            if os.path.exists(ancien):
+                os.remove(ancien)
+            fichier = os.path.join(self.dossier, "%d.m3u8" % self.numero)
+            self.numero += 1
+            with open(fichier, "w", encoding="utf-8", errors="surrogateescape") as f:
+                f.write("#EXTM3U\n" + "\n".join(self.liste[n:]) + "\n")
+            self.commander("loadlist", fichier, "replace")
+            self.commander("set_property", "pause", False)
+        return True
+
+    def aller(self, n):
+        if 0 <= n < len(self.liste):
+            self.lire(self.liste, n)
+
+    def suivant(self):
+        if self.position is not None:
+            self.aller(self.position + 1)
+
+    def precedent(self):
+        n = self.position
+        if n is None:
+            return
+        if self.temps > 4 or n == 0:
+            self.commander("seek", 0, "absolute")       # début du titre, comme sur un lecteur CD
+        else:
+            self.aller(n - 1)
+
+    def basculer_pause(self):
+        if self.actif:
+            self.commander("cycle", "pause")
+
+    def demander_temps(self):
+        self.commander("get_property", "time-pos", request_id=100)
+
+    def arreter(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+        shutil.rmtree(self.dossier, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- Grandes pochettes (en arrière-plan)
+class GrandesPochettes:
+    def __init__(self, vignettes):
+        self.vignettes = vignettes
+        self.images = {}                # dossier -> Surface, False (aucune) ou None (en cours)
+
+    def obtenir(self, dossier):
+        if dossier not in self.images:
+            if len(self.images) > 12:
+                self.images.clear()
+            self.images[dossier] = None
+            threading.Thread(target=self._charger, args=(dossier,), daemon=True).start()
+        return self.images.get(dossier)
+
+    def _charger(self, dossier):
+        s = False
+        try:
+            source = self.vignettes._trouver_image(dossier)
+            if source:
+                s = recadrer(pygame.image.load(source), TAILLE_GRANDE)
+        except Exception:
+            pass
+        self.images[dossier] = s
+
+
+# ---------------------------------------------------------------- Navigation
+class PanneauSolo(Panneau):
+    colonnes = 6
+
+    def entrees_de(self, chemin, l):
+        entrees = super().entrees_de(chemin, l)
+        if entrees and chemin != self.app.biblio.racine:
+            entrees.insert(0, Entree("t", "Tout lire", chemin))
+        return entrees
+
+    def choisir(self):
+        e = self.courante()
+        if not e:
+            return
+        if e.type == "d":
+            self.ouvrir()
+        elif e.type == "t":
+            self.app.tout_lire(e.chemin)
+        else:
+            titres = [x.chemin for x in self.entrees if x.type == "m"]
+            self.app.lire(titres, titres.index(e.chemin))
+
+    def tout_lire(self):
+        """Bouton « Tout lire » : le dossier sélectionné dans la mosaïque, ou l'album ouvert."""
+        e = self.courante()
+        if e:
+            self.app.tout_lire(e.chemin if self.mode == "grille" else self.chemin)
+
+
+class ListeLecture(Panneau):
+    """Liste de lecture de la vue « En cours »."""
+
+    def __init__(self, app):
+        super().__init__(app, "A")
+        self.mode = "liste"
+        self.source = None
+
+    def suivre(self, liste, position):
+        if self.source is not liste:
+            self.source = liste
+            self.entrees = [Entree("m", os.path.basename(c), c) for c in liste]
+        if position is not None:
+            self.sel = position
+
+    def deplacer(self, dx, dy):
+        if dy and self.entrees:
+            self.sel = max(0, min(len(self.entrees) - 1, self.sel + dy))
+
+    def choisir(self):
+        self.app.lecteur.aller(self.sel)
+
+
+class EnCours:
+    """Titre joué, sous la forme attendue par le dessin de l'Arcade."""
+
+    def __init__(self, chemin):
+        self.chemin = chemin
+        self.titre = os.path.splitext(os.path.basename(chemin))[0]
+        self.dossier = os.path.basename(os.path.dirname(chemin))
+
+
+# ---------------------------------------------------------------- Application
+class Solo(App):
+    sous_titre = "SOLO"
+    aide_titre = "Start : En cours / Musique  ·  Start + Select : quitter"
+    aide_clavier = ("Clavier — flèches, Entrée choisir, T tout lire, Espace pause, Page préc. / suiv. : titre, "
+                    "Retour arrière : retour, F1 : En cours · Échap : quitter")
+    touches = {"A": {"up": "haut", "down": "bas", "left": "gauche", "right": "droite", "return": "choisir",
+                     "t": "ouvrir", "backspace": "remonter", "space": "pause", "page up": "precedent",
+                     "page down": "suivant", "f1": "start", "end": "select"}}
+    libelles = {"choisir": "Choisir", "ouvrir": "Tout lire", "remonter": "Retour", "precedent": "Préc.",
+                "suivant": "Suivant", "pause": "Pause"}
+
+    def __init__(self, config):
+        super().__init__(config)
+        self.lecteur = LecteurMpv()
+        self.grandes = GrandesPochettes(self.vignettes)
+        self.musique = PanneauSolo(self, "A")
+        self.file = ListeLecture(self)
+        self.panneaux = {"A": self.musique}
+        self.joy_joueur = {k: "A" for k in self.joy_joueur}     # les deux manettes commandent
+        self.actifs = ["A"]
+        self.demande = 0
+        self.prochain_temps = 0.0
+        if self.musique_ok:
+            self.musique.aller(self.biblio.racine)
+
+    # ---------------------------------------------------------------- Lecture
+    def lire(self, titres, n=0):
+        self.demande += 1               # annule un « Tout lire » encore en préparation
+        self._lancer(titres, n, self.demande)
+
+    def _lancer(self, titres, n, demande):
+        def travail():
+            if demande == self.demande and not self.lecteur.lire(titres, n):
+                self.annoncer("Lecture impossible : mpv est nécessaire", COUL["alerte"])
+        threading.Thread(target=travail, daemon=True).start()
+
+    def tout_lire(self, dossier):
+        self.demande += 1
+        demande = self.demande
+        self.annoncer("Préparation : " + os.path.basename(dossier), COUL["A"])
+
+        def travail():
+            titres, a_voir = [], [dossier]
+            while a_voir and len(titres) < MAX_TITRES and demande == self.demande:
+                d = a_voir.pop(0)
+                try:
+                    l = self.biblio.lister(d)
+                except OSError:
+                    continue
+                titres += [os.path.join(d, n) for n in l["m"]]
+                a_voir = [os.path.join(d, n) for n in l["d"]] + a_voir
+            if demande != self.demande:
+                return
+            if not titres:
+                self.annoncer("Aucun titre dans ce dossier", COUL["alerte"])
+                return
+            self.annoncer("Lecture : %s (%d titre%s)" % (os.path.basename(dossier), len(titres),
+                                                         "s" if len(titres) > 1 else ""), COUL["A"])
+            self._lancer(titres, 0, demande)
+        threading.Thread(target=travail, daemon=True).start()
+
+    # ---------------------------------------------------------------- Commandes
+    def action(self, joueur, action):
+        tenus = self.boutons_tenus[joueur]
+        if action in ("start", "select"):
+            tenus.add(action)
+            if {"start", "select"} <= tenus:
+                self.en_marche = False
+            elif action == "start" and self.musique_ok:
+                if self.etat == "titre":
+                    self.etat = "partie"
+                else:
+                    self.changer_vue()
+            return
+        if self.etat == "titre":
+            return
+        p = self.panneaux["A"]
+        if action in DIRECTIONS:
+            p.deplacer(*DIRECTIONS[action])
+            self.tenu[joueur] = [action, time.monotonic() + arcade.REPETITION_DELAI]
+        elif action == "choisir":
+            p.choisir()
+        elif action == "ouvrir":
+            if p is self.musique:
+                p.tout_lire()
+        elif action == "remonter":
+            if p is self.file:
+                self.changer_vue()
+            else:
+                p.remonter()
+        elif action == "pause":
+            self.lecteur.basculer_pause()
+        elif action == "suivant":
+            self.lecteur.suivant()
+        elif action == "precedent":
+            self.lecteur.precedent()
+
+    def changer_vue(self):
+        self.tenu.clear()
+        self.panneaux["A"] = self.musique if self.panneaux["A"] is self.file else self.file
+        self.file.suivre(self.lecteur.liste, self.lecteur.position)
+
+    def mettre_a_jour(self):
+        maintenant = time.monotonic()
+        for t in list(self.tenu.values()):
+            if maintenant >= t[1]:
+                self.panneaux["A"].deplacer(*DIRECTIONS[t[0]])
+                t[1] = maintenant + arcade.REPETITION_PAS
+        if maintenant >= self.prochain_temps:
+            self.prochain_temps = maintenant + 0.25
+            self.lecteur.demander_temps()
+        n, chemin = self.lecteur.position, self.lecteur.chemin
+        if n is None or not chemin:
+            # Entre deux titres, mpv n'annonce rien un court instant : l'affichage ne change qu'à l'arrêt.
+            if not self.lecteur.actif:
+                self.en_cours = None
+        elif self.en_cours is None or self.en_cours.chemin != chemin or self.file.source is not self.lecteur.liste:
+            self.en_cours = EnCours(chemin)
+            self.file.suivre(self.lecteur.liste, n)
+        if self.flash and maintenant > self.flash[2]:
+            self.flash = None
+
+    # ---------------------------------------------------------------- Dessin
+    def dessiner(self):
+        self.ecran.fill(COUL["fond"])
+        if self.etat == "titre":
+            self.dessiner_titre()
+        else:
+            zone = pygame.Rect(0, HAUT_TETE, L, self.bas - HAUT_TETE - HAUT_BARRE)
+            if self.panneaux["A"] is self.file:
+                self.dessiner_en_cours(zone)
+            else:
+                self.dessiner_musique(zone)
+            self.dessiner_barre()
+            if self.flash:
+                texte, coul, _ = self.flash
+                img = self.rendu(texte, 26, COUL["fond"], True, L - 200)
+                r = img.get_rect(center=(L // 2, self.bas - HAUT_BARRE - 40))
+                pygame.draw.rect(self.ecran, coul, r.inflate(40, 20))
+                self.ecran.blit(img, r)
+        if not self.plein_ecran:
+            pygame.draw.rect(self.ecran, COUL["panneau"], (0, self.bas, L, H - self.bas))
+            self.texte(self.aide_clavier, 14, COUL["doux"], (L // 2, self.bas + 13), "center")
+
+    def tete(self, titre, aide):
+        pygame.draw.rect(self.ecran, COUL["panneau"], (0, 0, L, HAUT_TETE - 6))
+        self.texte(titre, 30, COUL["texte"], (24, 10), gras=True, largeur=L - 400)
+        self.texte(aide, 20, COUL["doux"], (L - 24, 17), "topright")
+
+    def grande_pochette(self, dossier, zone):
+        case = pygame.Rect(0, 0, TAILLE_GRANDE, TAILLE_GRANDE)
+        case.center = zone.center
+        img = self.grandes.obtenir(dossier)
+        if img:
+            self.ecran.blit(img, case)
+        else:
+            pygame.draw.rect(self.ecran, COUL["champ"], case)
+            self.texte("♪", 200, COUL["doux"], case.center, "center", True)
+
+    def moities(self, zone):
+        gauche = pygame.Rect(zone.x, zone.y, TAILLE_GRANDE + 60, zone.height)
+        return gauche, pygame.Rect(gauche.right, zone.y, zone.right - gauche.right, zone.height)
+
+    def dessiner_musique(self, zone):
+        p = self.musique
+        self.tete("Musique" if p.chemin == self.biblio.racine else os.path.basename(p.chemin or ""),
+                  "Start : En cours")
+        if p.chargement:
+            self.texte("Chargement…", 26, COUL["doux"], zone.center, "center")
+        elif p.erreur:
+            self.texte(p.erreur, 22, COUL["alerte"], zone.center, "center", largeur=L - 80)
+        elif not p.entrees:
+            self.texte("Dossier vide", 26, COUL["doux"], zone.center, "center")
+        elif p.mode == "grille":
+            self.dessiner_grille(p, zone, COUL["A"])
+        else:
+            gauche, droite = self.moities(zone)
+            self.grande_pochette(p.chemin, gauche)
+            self.dessiner_liste(p, droite, COUL["A"])
+
+    def dessiner_en_cours(self, zone):
+        n = len(self.file.entrees)
+        self.tete("En cours" + (" (%d titre%s)" % (n, "s" if n > 1 else "") if self.en_cours else ""),
+                  "Start : Musique")
+        if not self.en_cours:
+            self.texte("Rien en lecture", 36, COUL["texte"], (zone.centerx, zone.centery - 190), "center", True)
+            self.dessiner_pupitre("A", zone.center)
+            return
+        gauche, droite = self.moities(zone)
+        self.grande_pochette(os.path.dirname(self.en_cours.chemin), gauche)
+        self.dessiner_liste(self.file, droite, COUL["A"])
+
+    def dessiner_barre(self):
+        haut = self.bas - HAUT_BARRE
+        pygame.draw.rect(self.ecran, COUL["panneau"], (0, haut, L, HAUT_BARRE))
+        m = self.en_cours
+        if not m:
+            self.texte("Rien en lecture : choisissez un album, puis « Tout lire »", 26, COUL["doux"],
+                       (L // 2, haut + HAUT_BARRE // 2), "center")
+            return
+        case = pygame.Rect(16, haut + 14, 122, 122)
+        img = self.pochette(m, case.width)
+        if img:
+            self.ecran.blit(img, case)
+        else:
+            pygame.draw.rect(self.ecran, COUL["champ"], case)
+            self.texte("♪", 60, COUL["doux"], case.center, "center", True)
+        x, lec = case.right + 22, self.lecteur
+        self.texte(m.titre, 32, COUL["texte"], (x, haut + 14), gras=True, largeur=L - x - 330)
+        rang = "" if lec.position is None else "  ·  titre %d sur %d" % (lec.position + 1, len(lec.liste))
+        self.texte(m.dossier + rang, 21, COUL["doux"], (x, haut + 60), largeur=L - x - 330)
+        temps = duree_texte(lec.temps) + (" / " + duree_texte(lec.duree) if lec.duree else "")
+        self.texte(temps, 32, COUL["texte"], (L - 24, haut + 14), "topright", True)
+        if lec.pause and self.clignote():
+            self.texte("PAUSE", 22, COUL["alerte"], (L - 24, haut + 60), "topright", True)
+        rail = pygame.Rect(x, haut + 108, L - 24 - x, 10)
+        pygame.draw.rect(self.ecran, COUL["champ"], rail)
+        if lec.duree:
+            pygame.draw.rect(self.ecran, COUL["A"],
+                             (rail.x, rail.y, int(rail.width * min(1.0, lec.temps / lec.duree)), rail.height))
