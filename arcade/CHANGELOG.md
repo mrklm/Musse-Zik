@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.0] – 2026-12-23
+
+### Ajouté
+
+- Schéma des commandes de la borne sur chaque écran « PUSH START » : titre, joueur absent ou éliminé, GAME OVER (suit les réglages de `arcade.json`).
+
 ## [0.3.0] – 2026-12-22
 
 ### Ajouté

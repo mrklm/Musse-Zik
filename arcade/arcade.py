@@ -20,7 +20,7 @@ import time
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 ICI = os.path.dirname(os.path.abspath(__file__))
 
 # Surface de travail : la résolution de la borne (5:4). Ailleurs, l'image est mise à l'échelle.
@@ -56,6 +56,10 @@ CONFIG_DEFAUT = {
     # Numéros des boutons (Xin-Mo de la borne : rangée du haut 0 1 2, rangée du bas 3 4 5).
     "boutons": {"choisir": 0, "ouvrir": 3, "remonter": 5, "select": 8, "start": 9},
 }
+
+# Pupitre de la borne, relevé sur photo : centre de chaque bouton (par numéro) par rapport au joystick.
+PLAN_BOUTONS = {0: (205, -56), 1: (300, -99), 2: (400, -77), 3: (216, 50), 4: (311, 5), 5: (414, 15)}
+LIBELLES = {"choisir": "Choisir", "ouvrir": "Ouvrir", "remonter": "Remonter"}
 
 DIRECTIONS = {"haut": (0, -1), "bas": (0, 1), "gauche": (-1, 0), "droite": (1, 0)}
 
@@ -417,7 +421,7 @@ class App:
             if not os.path.exists(logo):
                 logo = os.path.join(ICI, "..", "icone.png")
             img = pygame.image.load(logo).convert_alpha()
-            self.logo = pygame.transform.smoothscale(img, (440, 440))
+            self.logo = pygame.transform.smoothscale(img, (330, 330))
         except (pygame.error, FileNotFoundError):
             pass
 
@@ -442,6 +446,7 @@ class App:
                 iid = j.get_instance_id() if hasattr(j, "get_instance_id") else i
                 self.joy_joueur[iid] = par_numero[i]
         self.bouton_action = {v: k for k, v in config["boutons"].items()}
+        self.pupitres = {}              # schéma des commandes, par joueur (dessiné une seule fois)
         self.axes = {}
         self.tenu = {}                  # joueur -> [direction, prochaine répétition]
         self.boutons_tenus = {"A": set(), "B": set()}
@@ -743,30 +748,73 @@ class App:
             if t < 1.2:
                 logo = self.logo.copy()
                 logo.fill((255, 255, 255, int(255 * t / 1.2)), None, pygame.BLEND_RGBA_MULT)
-            self.ecran.blit(logo, logo.get_rect(center=(L // 2, 330)))
-        self.texte("MUSSE-ZIK", 92, COUL["texte"], (L // 2, 640), "center", True)
-        self.texte("ARCADE", 44, COUL["A"], (L // 2, 720), "center", True)
+            self.ecran.blit(logo, logo.get_rect(center=(L // 2, 180)))
+        self.texte("MUSSE-ZIK", 76, COUL["texte"], (L // 2, 400), "center", True)
+        self.texte("ARCADE", 38, COUL["A"], (L // 2, 468), "center", True)
         if not self.musique_ok:
-            self.texte("Dossier de musique introuvable :", 26, COUL["alerte"], (L // 2, 830), "center", True)
-            self.texte(self.biblio.racine, 22, COUL["alerte"], (L // 2, 870), "center", largeur=L - 80)
+            self.texte("Dossier de musique introuvable :", 26, COUL["alerte"], (L // 2, 820), "center", True)
+            self.texte(self.biblio.racine, 22, COUL["alerte"], (L // 2, 860), "center", largeur=L - 80)
         elif t > 1.2 and self.clignote():
-            self.texte("PUSH START", 62, COUL["texte"], (L // 2, 850), "center", True)
-        self.texte("1 ou 2 joueurs  ·  Start + Select : quitter", 22, COUL["doux"], (L // 2, 950), "center")
+            self.texte("PUSH START", 62, COUL["texte"], (L // 2, 840), "center", True)
+        self.dessiner_pupitre("A", (L // 2, 640))
+        self.texte("1 ou 2 joueurs  ·  Start + Select : quitter", 22, COUL["doux"], (L // 2, 960), "center")
         self.texte("v" + VERSION, 16, COUL["doux"], (L - 16, self.bas - 10), "bottomright")
+
+    def dessiner_pupitre(self, joueur, centre):
+        img = self.pupitres.get(joueur)
+        if img is None:
+            img = self.pupitres[joueur] = self.fabriquer_pupitre(COUL[joueur])
+        self.ecran.blit(img, img.get_rect(center=centre))
+
+    def fabriquer_pupitre(self, coul):
+        """Schéma des commandes d'un joueur sur la borne (dessiné en grand puis réduit : bords lissés)."""
+        k, larg, haut = 2, 600, 310
+        orange, encre = (242, 135, 30), (35, 18, 5)
+        img = pygame.Surface((larg * k, haut * k), pygame.SRCALPHA)
+        img.fill(orange)
+
+        def rond(c, x, y, rayon):
+            pygame.draw.circle(img, c, (x * k, y * k), rayon * k)
+
+        def ecrire(s, taille, x, y, ancre="center"):
+            t = self.police(taille * k, True).render(s, True, encre)
+            img.blit(t, t.get_rect(**{ancre: (x * k, y * k)}))
+
+        ecrire("COMMANDES", 24, 20, 28, "midleft")
+        # Joystick et ses quatre directions
+        jx, jy = 92, 175
+        rond((25, 25, 28), jx, jy, 48)
+        rond(coul, jx, jy, 34)
+        for dx, dy in DIRECTIONS.values():
+            bx, by = jx + dx * 57, jy + dy * 57
+            pygame.draw.polygon(img, encre, [(x * k, y * k) for x, y in (
+                (jx + dx * 72, jy + dy * 72), (bx + dy * 11, by + dx * 11), (bx - dy * 11, by - dx * 11))])
+        ecrire("Se déplacer", 24, jx, jy + 98)
+        for numero, (dx, dy) in PLAN_BOUTONS.items():
+            x, y = jx + dx, jy + dy
+            action = LIBELLES.get(self.bouton_action.get(numero))
+            rond((120, 60, 10), x + 3, y + 5, 38)
+            rond((225, 225, 230), x, y, 38)
+            rond((70, 70, 75), x, y, 31)
+            rond(coul if action else tuple(c // 3 for c in coul), x, y, 29)
+            if action:
+                ecrire(action, 24, x, y + (-55 if numero < 3 else 56))
+        return pygame.transform.smoothscale(img, (420, 217)).convert_alpha()
 
     def dessiner_fin(self):
         raison, coul, score, heure, dernier = self.fin
         t = time.monotonic() - heure
-        self.texte("GAME OVER", 120, COUL["alerte"], (L // 2, 300), "center", True)
-        self.texte(raison, 34, coul, (L // 2, 420), "center", True, largeur=L - 80)
+        self.texte("GAME OVER", 120, COUL["alerte"], (L // 2, 130), "center", True)
+        self.texte(raison, 34, coul, (L // 2, 240), "center", True, largeur=L - 80)
         if dernier:
-            self.texte("Dernier morceau : " + dernier.titre, 24, COUL["doux"], (L // 2, 480), "center",
+            self.texte("Dernier morceau : " + dernier.titre, 24, COUL["doux"], (L // 2, 295), "center",
                        largeur=L - 120)
-        self.texte("Morceaux enchaînés", 28, COUL["doux"], (L // 2, 580), "center")
-        self.texte(str(score), 110, COUL["texte"], (L // 2, 680), "center", True)
+        self.texte("Morceaux enchaînés", 28, COUL["doux"], (L // 2, 375), "center")
+        self.texte(str(score), 110, COUL["texte"], (L // 2, 465), "center", True)
+        self.dessiner_pupitre("A", (L // 2, 660))
         if t > 1.5 and self.clignote():
-            self.texte("PUSH START", 62, COUL["texte"], (L // 2, 850), "center", True)
-        self.texte("Start + Select : quitter", 22, COUL["doux"], (L // 2, 950), "center")
+            self.texte("PUSH START", 62, COUL["texte"], (L // 2, 840), "center", True)
+        self.texte("Start + Select : quitter", 22, COUL["doux"], (L // 2, 960), "center")
 
     def pochette(self, m, taille):
         """Pochette du dossier d'un morceau, agrandie pour le bandeau (None tant qu'elle n'est pas prête)."""
@@ -850,12 +898,13 @@ class App:
         if not actif:
             elimine = p.cote in self.elimines
             if elimine:
-                self.texte("GAME OVER", 64, COUL["alerte"], (zone.centerx, zone.centery - 140), "center", True)
-            self.texte("JOUEUR %s" % p.cote, 48, coul, (zone.centerx, zone.centery - 60), "center", True)
+                self.texte("GAME OVER", 64, COUL["alerte"], (zone.centerx, zone.centery - 245), "center", True)
+            self.texte("JOUEUR %s" % p.cote, 48, coul, (zone.centerx, zone.centery - 160), "center", True)
+            self.dessiner_pupitre(p.cote, zone.center)
             if self.clignote():
-                self.texte("PUSH START", 44, COUL["texte"], (zone.centerx, zone.centery + 20), "center", True)
+                self.texte("PUSH START", 44, COUL["texte"], (zone.centerx, zone.centery + 160), "center", True)
             self.texte("pour revenir dans la partie" if elimine else "pour rejoindre (mode relais)", 22,
-                       COUL["doux"], (zone.centerx, zone.centery + 80), "center")
+                       COUL["doux"], (zone.centerx, zone.centery + 215), "center")
             return
 
         # En-tête : lettre du joueur et dossier courant
