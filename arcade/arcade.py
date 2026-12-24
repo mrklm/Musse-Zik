@@ -19,11 +19,12 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 ICI = os.path.dirname(os.path.abspath(__file__))
 
 # Surface de travail : la résolution de la borne (5:4). Ailleurs, l'image est mise à l'échelle.
@@ -32,7 +33,9 @@ LARG_PANNEAU = L // 2
 HAUT_BANDEAU = 210
 HAUT_ENTETE = 60
 COLONNES = 3
-CELLULE_L, CELLULE_H = LARG_PANNEAU // COLONNES, 232
+CELLULE_H = 232
+LARG_ALPHABET = 34
+LETTRES = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 TAILLE_VIGNETTE = 180
 HAUT_LIGNE = 52
 REPETITION_DELAI, REPETITION_PAS = 0.35, 0.09
@@ -93,7 +96,9 @@ def lire_config(fichier=None):
 
 
 def cle_tri(nom):
-    n = nom.lower()
+    """Ordre alphabétique : majuscules, accents et articles ignorés."""
+    n = unicodedata.normalize("NFD", nom.lower().replace("œ", "oe").replace("æ", "ae"))
+    n = "".join(c for c in n if not unicodedata.combining(c))
     for article in ("the ", "les ", "le ", "la ", "l'", "l’"):
         if n.startswith(article):
             return n[len(article):]
@@ -106,6 +111,12 @@ def duree_texte(s):
 
 
 # ---------------------------------------------------------------- Bibliothèque (dossiers de musique)
+def lettre_de(nom):
+    """Lettre de l'alphabet sous laquelle un dossier est rangé (« # » : chiffres et autres signes)."""
+    c = cle_tri(nom)[:1].upper()
+    return c if c and c in LETTRES else "#"
+
+
 class Bibliotheque:
     """Liste les dossiers (gardés en mémoire : le partage du NAS est lent)."""
 
@@ -353,6 +364,7 @@ class Panneau:
         self.sel = 0
         self.defil = 0
         self.mode = "grille"
+        self.lettres = set()            # lettres présentes ; vide : dossier trop court pour l'alphabet
         self.chargement = False
         self.erreur = None
         self.numero = 0
@@ -376,6 +388,7 @@ class Panneau:
                 entrees, mode, erreur = [], "liste", "Dossier illisible : %s" % (e.strerror or e)
             if numero != self.numero:
                 return
+            self.lettres = {lettre_de(e.nom) for e in entrees} if mode == "grille" and len(entrees) >= 15 else set()
             self.entrees, self.mode, self.erreur = entrees, mode, erreur
             self.sel = min(self.sel, max(0, len(entrees) - 1))
             self.chargement = False
@@ -1088,12 +1101,33 @@ class App:
         elif not p.entrees:
             self.texte("Dossier vide", 26, COUL["doux"], contenu.center, "center")
         elif p.mode == "grille":
+            if p.lettres:       # sur le bord extérieur : à gauche pour A, à droite pour B
+                bord = pygame.Rect(contenu.x if p.cote == "A" else contenu.right - LARG_ALPHABET, contenu.y,
+                                   LARG_ALPHABET, contenu.height)
+                self.dessiner_alphabet(p, bord, coul)
+                contenu.width -= LARG_ALPHABET
+                if p.cote == "A":
+                    contenu.x += LARG_ALPHABET
             self.dessiner_grille(p, contenu, coul)
         else:
             self.dessiner_liste(p, contenu, coul)
 
+    def dessiner_alphabet(self, p, zone, coul):
+        """Repère dans la liste : lettre du dossier choisi en pastille, lettres sans dossier estompées."""
+        e = p.courante()
+        actuelle = lettre_de(e.nom) if e else None
+        haut = (zone.height - 12) / len(LETTRES)
+        for i, c in enumerate(LETTRES):
+            centre = (zone.centerx, zone.y + 6 + int((i + 0.5) * haut))
+            if c == actuelle:
+                pygame.draw.circle(self.ecran, coul, centre, 16)
+                self.texte(c, 24, COUL["fond"], centre, "center", True)
+            else:
+                self.texte(c, 18, COUL["texte"] if c in p.lettres else COUL["champ"], centre, "center", True)
+
     def dessiner_grille(self, p, zone, coul):
         lignes = max(1, zone.height // CELLULE_H)
+        larg = (zone.width - 10) // p.colonnes          # 10 : barre de défilement
         ligne_sel = p.sel // p.colonnes
         if ligne_sel < p.defil:
             p.defil = ligne_sel
@@ -1105,9 +1139,9 @@ class App:
             self.vignettes.obtenir(e.chemin)
         for i, e in enumerate(p.entrees[debut: debut + lignes * p.colonnes]):
             n = debut + i
-            cx = zone.x + (i % p.colonnes) * CELLULE_L
+            cx = zone.x + (i % p.colonnes) * larg
             cy = zone.y + (i // p.colonnes) * CELLULE_H
-            case = pygame.Rect(cx + (CELLULE_L - TAILLE_VIGNETTE) // 2, cy + 8, TAILLE_VIGNETTE, TAILLE_VIGNETTE)
+            case = pygame.Rect(cx + (larg - TAILLE_VIGNETTE) // 2, cy + 8, TAILLE_VIGNETTE, TAILLE_VIGNETTE)
             img = self.vignettes.obtenir(e.chemin) if e.type == "d" else None
             if img:
                 self.ecran.blit(img, case)
@@ -1119,7 +1153,7 @@ class App:
             if choisi:
                 pygame.draw.rect(self.ecran, coul, case.inflate(12, 12), 6)
             self.texte(e.nom, 17, coul if choisi else COUL["texte"], (case.centerx, case.bottom + 8), "midtop",
-                       gras=choisi, largeur=CELLULE_L - 12)
+                       gras=choisi, largeur=larg - 12)
         self.barre_defilement(zone, p.defil, lignes, (len(p.entrees) + p.colonnes - 1) // p.colonnes, coul)
 
     def dessiner_liste(self, p, zone, coul):

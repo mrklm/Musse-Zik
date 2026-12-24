@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.3.0] – 2026-12-25
+
+### Ajouté
+
+- Arcade : alphabet le long des dossiers de chaque joueur (à gauche pour A, à droite pour B), avec la lettre du dossier choisi mise en évidence.
+
+### Corrigé
+
+- Les noms commençant par une lettre accentuée sont rangés à leur place (Élodie avec les E), plus après le Z.
+
 ## [1.2.0] – 2026-12-24
 
 ### Ajouté
