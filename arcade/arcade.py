@@ -23,7 +23,7 @@ import time
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 ICI = os.path.dirname(os.path.abspath(__file__))
 
 # Surface de travail : la résolution de la borne (5:4). Ailleurs, l'image est mise à l'échelle.
@@ -37,6 +37,7 @@ TAILLE_VIGNETTE = 180
 HAUT_LIGNE = 52
 REPETITION_DELAI, REPETITION_PAS = 0.35, 0.09
 PAS_VOLUME = 5
+ENSEMBLE = 0.5                  # écart maximal entre les deux boutons latéraux, en secondes
 
 EXT_AUDIO = (".mp3", ".flac", ".ogg", ".oga", ".m4a", ".aac", ".wav", ".opus", ".wma", ".aif", ".aiff")
 EXT_IMAGE = (".jpg", ".jpeg", ".png")
@@ -498,6 +499,7 @@ class App:
         self.axes = {}
         self.tenu = {}                  # joueur -> [direction, prochaine répétition]
         self.boutons_tenus = {"A": set(), "B": set()}
+        self.lateral = {"A": 0.0, "B": 0.0}     # heure du dernier appui sur chaque bouton latéral
 
         self.etat = "titre"
         self.t0 = time.monotonic()
@@ -600,6 +602,16 @@ class App:
         self.elimines = set()
         self.tenu.clear()
 
+    def passer_au_suivant(self):
+        """Les deux boutons latéraux ensemble : le morceau préparé démarre sans attendre la fin de l'autre."""
+        if self.suivant:
+            self.passer()
+            self.volume_visible = 0.0
+            self.annoncer("Morceau suivant : " + self.en_cours.titre if self.en_cours else "Lecture impossible",
+                          COUL[self.en_cours.joueur] if self.en_cours else COUL["alerte"])
+        elif self.en_cours:
+            self.annoncer("Aucun morceau suivant n'est encore préparé", COUL["doux"])
+
     def annoncer(self, texte, couleur):
         self.flash = (texte, couleur, time.monotonic() + 2.5)
 
@@ -628,6 +640,13 @@ class App:
                         self.demarrer(joueur)
                 elif joueur not in self.actifs:
                     self.rejoindre(joueur)
+            else:
+                self.lateral[joueur] = time.monotonic()
+                # Pressés l'un puis l'autre, ou pendant un réglage du son, ils ne font rien de plus.
+                if (self.etat == "partie" and "select" in self.boutons_tenus[autre(joueur)]
+                        and self.lateral[joueur] - self.lateral[autre(joueur)] <= ENSEMBLE
+                        and not any(t[2] for t in self.tenu.values())):
+                    self.passer_au_suivant()
             return
         # Bouton latéral (« select ») tenu : le joystick du même côté règle le son, même sans jouer.
         son = "select" in tenus and action in DIRECTIONS
@@ -1017,6 +1036,7 @@ class App:
         if self.suivant:
             s = self.suivant
             self.texte("SUIVANT · joueur %s" % s.joueur, 18, COUL[s.joueur], (24, y + 6), gras=True)
+            self.texte("2 boutons latéraux : passer", 13, COUL["doux"], (24, y + 29))
             self.texte(s.titre, 26, COUL["texte"], (250, y), largeur=480)
         else:
             if self.duo():

@@ -23,6 +23,7 @@ Start + bouton latéral (ou Échap au clavier) : quitter.
 | Bouton bas gauche | ouvrir le dossier |
 | Bouton bas droite | remonter |
 | Bouton latéral + joystick haut / bas | son |
+| Les deux boutons latéraux ensemble | passer au morceau préparé |
 | Start + bouton latéral | quitter |
 
 Au clavier (essais sur PC) : joueur A = Z Q S D, E, X, C, F1 ; joueur B = flèches, Entrée, Maj droite, Retour arrière, F2. Son : Tab (A) ou Fin (B) + haut / bas.

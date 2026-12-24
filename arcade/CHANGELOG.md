@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.1.0] – 2026-12-24
+
+### Ajouté
+
+- Arcade : les deux boutons latéraux pressés ensemble passent tout de suite au morceau préparé.
+
 ## [1.0.0] – 2026-12-24
 
 ### Ajouté
