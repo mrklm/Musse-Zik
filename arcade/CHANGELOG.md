@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.0] – 2026-12-24
+
+### Ajouté
+
+- Schéma des commandes en petit, toujours visible : en haut à droite dans l'Arcade, dans la barre de lecture en mode Solo.
+
 ## [0.7.0] – 2026-12-24
 
 ### Ajouté

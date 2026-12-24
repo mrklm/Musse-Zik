@@ -20,7 +20,7 @@ import time
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 ICI = os.path.dirname(os.path.abspath(__file__))
 
 # Surface de travail : la résolution de la borne (5:4). Ailleurs, l'image est mise à l'échelle.
@@ -61,6 +61,7 @@ CONFIG_DEFAUT = {
 
 # Pupitre de la borne, relevé sur photo : centre de chaque bouton (par numéro) par rapport au joystick.
 PLAN_BOUTONS = {0: (205, -56), 1: (300, -99), 2: (400, -77), 3: (216, 50), 4: (311, 5), 5: (414, 15)}
+PUPITRE, PETIT_PUPITRE = (420, 217), (275, 142)      # schéma des commandes : écrans d'accueil, bandeau
 LIBELLES = {"choisir": "Choisir", "ouvrir": "Ouvrir", "remonter": "Remonter"}
 
 DIRECTIONS = {"haut": (0, -1), "bas": (0, 1), "gauche": (-1, 0), "droite": (1, 0)}
@@ -773,13 +774,15 @@ class App:
         self.texte(self.aide_titre, 22, COUL["doux"], (L // 2, 960), "center")
         self.texte("v" + VERSION, 16, COUL["doux"], (L - 16, self.bas - 10), "bottomright")
 
-    def dessiner_pupitre(self, joueur, centre):
-        img = self.pupitres.get(joueur)
+    def dessiner_pupitre(self, joueur, pos, taille=PUPITRE, ancre="center"):
+        """Schéma aux couleurs du joueur, ou neutre (joueur = "texte")."""
+        cle = (joueur, taille)
+        img = self.pupitres.get(cle)
         if img is None:
-            img = self.pupitres[joueur] = self.fabriquer_pupitre(COUL[joueur])
-        self.ecran.blit(img, img.get_rect(center=centre))
+            img = self.pupitres[cle] = self.fabriquer_pupitre(COUL[joueur], taille)
+        self.ecran.blit(img, img.get_rect(**{ancre: pos}))
 
-    def fabriquer_pupitre(self, coul):
+    def fabriquer_pupitre(self, coul, taille):
         """Schéma des commandes d'un joueur sur la borne (dessiné en grand puis réduit : bords lissés)."""
         k, larg, haut = 2, 600, 310
         orange, encre = (242, 135, 30), (35, 18, 5)
@@ -793,7 +796,10 @@ class App:
             t = self.police(taille * k, True).render(s, True, encre)
             img.blit(t, t.get_rect(**{ancre: (x * k, y * k)}))
 
-        ecrire("COMMANDES", 24, 20, 28, "midleft")
+        petit = taille == PETIT_PUPITRE
+        corps = 31 if petit else 24         # en petit : libellés plus gros, sans titre
+        if not petit:
+            ecrire("COMMANDES", 24, 20, 28, "midleft")
         # Joystick et ses quatre directions
         jx, jy = 92, 175
         rond((25, 25, 28), jx, jy, 48)
@@ -802,17 +808,19 @@ class App:
             bx, by = jx + dx * 57, jy + dy * 57
             pygame.draw.polygon(img, encre, [(x * k, y * k) for x, y in (
                 (jx + dx * 72, jy + dy * 72), (bx + dy * 11, by + dx * 11), (bx - dy * 11, by - dx * 11))])
-        ecrire("Se déplacer", 24, jx, jy + 98)
+        ecrire("Bouger" if petit else "Se déplacer", corps, jx, jy + 98)
         for numero, (dx, dy) in PLAN_BOUTONS.items():
             x, y = jx + dx, jy + dy
+            if petit:                       # boutons écartés, pour que les libellés ne se touchent pas
+                x = int(235 + (dx - 205) * 1.3)
             action = self.libelles.get(self.bouton_action.get(numero))
             rond((120, 60, 10), x + 3, y + 5, 38)
             rond((225, 225, 230), x, y, 38)
             rond((70, 70, 75), x, y, 31)
             rond(coul if action else tuple(c // 3 for c in coul), x, y, 29)
             if action:
-                ecrire(action, 24, x, y + (-55 if numero < 3 else 56))
-        return pygame.transform.smoothscale(img, (420, 217)).convert_alpha()
+                ecrire(action, corps, x, y + (-55 if numero < 3 else 56))
+        return pygame.transform.smoothscale(img, taille).convert_alpha()
 
     def dessiner_fin(self):
         raison, coul, score, heure, dernier = self.fin
@@ -847,6 +855,8 @@ class App:
     def dessiner_bandeau(self):
         pygame.draw.rect(self.ecran, COUL["panneau"], (0, 0, L, HAUT_BANDEAU))
         pygame.draw.line(self.ecran, COUL["champ"], (0, HAUT_BANDEAU - 1), (L, HAUT_BANDEAU - 1), 2)
+        self.dessiner_pupitre("texte" if self.duo() else self.actifs[0], (L - 12, 8), PETIT_PUPITRE, "topright")
+        droite = L - 12 - PETIT_PUPITRE[0] - 20         # place restante, à gauche du schéma
         m = self.en_cours
         if not m:
             if self.elimines and not self.duo():
@@ -855,10 +865,10 @@ class App:
                 msg = "Choisissez un morceau pour commencer"
             else:
                 msg = "Le premier qui choisit un morceau lance la partie"
-            self.texte(msg, 36, COUL["texte"], (L // 2, 80), "center", True)
+            self.texte(msg, 34, COUL["texte"], (droite // 2, 80), "center", True, largeur=droite - 30)
             if self.clignote():
                 self.texte("▶", 40, COUL[self.actifs[0]] if not self.duo() else COUL["texte"],
-                           (L // 2, 150), "center", True)
+                           (droite // 2, 150), "center", True)
             return
         coul = COUL[m.joueur]
         case = pygame.Rect(16, 12, 132, 132)
@@ -871,8 +881,8 @@ class App:
         pygame.draw.rect(self.ecran, coul, case.inflate(6, 6), 3)
         x = case.right + 22
         self.texte("EN COURS · joueur %s" % m.joueur, 18, coul, (x, 14), gras=True)
-        self.texte(m.titre, 38, COUL["texte"], (x, 38), gras=True, largeur=L - x - 340)
-        self.texte(m.dossier, 22, COUL["doux"], (x, 88), largeur=L - x - 340)
+        self.texte(m.titre, 32, COUL["texte"], (x, 42), gras=True, largeur=droite - x - 240)
+        self.texte(m.dossier, 22, COUL["doux"], (x, 88), largeur=droite - x - 240)
 
         restant = self.restant()
         urgent = restant is not None and restant < 30 and not self.suivant
@@ -881,14 +891,14 @@ class App:
         else:
             chrono = duree_texte(self.lecteur.ecoule())
         coul_chrono = COUL["alerte"] if urgent and self.clignote(0.5) else COUL["texte"]
-        self.texte(chrono, 96, coul_chrono, (L - 24, 4), "topright", True)
+        self.texte(chrono, 76, coul_chrono, (droite, 14), "topright", True)
         if restant is None:
-            self.texte("durée inconnue", 16, COUL["doux"], (L - 28, 112), "topright")
+            self.texte("durée inconnue", 16, COUL["doux"], (droite - 4, 106), "topright")
 
-        pygame.draw.rect(self.ecran, COUL["champ"], (x, 132, L - 24 - x, 8))
+        pygame.draw.rect(self.ecran, COUL["champ"], (x, 132, droite - x, 8))
         if m.duree:
             avance = min(1.0, self.lecteur.ecoule() / m.duree)
-            pygame.draw.rect(self.ecran, coul, (x, 132, int((L - 24 - x) * avance), 8))
+            pygame.draw.rect(self.ecran, coul, (x, 132, int((droite - x) * avance), 8))
 
         y = 162
         if self.suivant:

@@ -17,7 +17,7 @@ import pygame
 
 import arcade
 import telecommande
-from arcade import COUL, DIRECTIONS, H, L, App, Entree, Panneau, duree_texte, recadrer
+from arcade import COUL, DIRECTIONS, H, L, PETIT_PUPITRE, App, Entree, Panneau, duree_texte, recadrer
 
 HAUT_TETE = 64
 HAUT_BARRE = 150
@@ -586,10 +586,12 @@ class Solo(App):
     def dessiner_barre(self):
         haut = self.bas - HAUT_BARRE
         pygame.draw.rect(self.ecran, COUL["panneau"], (0, haut, L, HAUT_BARRE))
+        self.dessiner_pupitre("A", (L - 8, haut + HAUT_BARRE // 2), PETIT_PUPITRE, "midright")
+        droite = L - 8 - PETIT_PUPITRE[0] - 20          # place restante, à gauche du schéma
         m = self.en_cours
         if not m:
             self.texte("Rien en lecture : choisissez un album, puis « Tout lire », ou « Random »", 26, COUL["doux"],
-                       (L // 2, haut + HAUT_BARRE // 2), "center")
+                       (droite // 2, haut + HAUT_BARRE // 2), "center", largeur=droite - 30)
             return
         case = pygame.Rect(16, haut + 14, 122, 122)
         img = self.pochette(m, case.width)
@@ -599,16 +601,16 @@ class Solo(App):
             pygame.draw.rect(self.ecran, COUL["champ"], case)
             self.texte("♪", 60, COUL["doux"], case.center, "center", True)
         x, lec = case.right + 22, self.lecteur
-        self.texte(m.titre, 32, COUL["texte"], (x, haut + 14), gras=True, largeur=L - x - 330)
+        self.texte(m.titre, 32, COUL["texte"], (x, haut + 14), gras=True, largeur=droite - x - 260)
         rang = "" if lec.position is None else "  ·  titre %d sur %d" % (lec.position + 1, len(lec.liste))
         if self.hasard == self.demande:
             rang = "  ·  au hasard"
-        self.texte(m.dossier + rang, 21, COUL["doux"], (x, haut + 60), largeur=L - x - 330)
+        self.texte(m.dossier + rang, 21, COUL["doux"], (x, haut + 60), largeur=droite - x - 130)
         temps = duree_texte(lec.temps) + (" / " + duree_texte(lec.duree) if lec.duree else "")
-        self.texte(temps, 32, COUL["texte"], (L - 24, haut + 14), "topright", True)
+        self.texte(temps, 32, COUL["texte"], (droite, haut + 14), "topright", True)
         if lec.pause and self.clignote():
-            self.texte("PAUSE", 22, COUL["alerte"], (L - 24, haut + 60), "topright", True)
-        rail = pygame.Rect(x, haut + 108, L - 24 - x, 10)
+            self.texte("PAUSE", 22, COUL["alerte"], (droite, haut + 60), "topright", True)
+        rail = pygame.Rect(x, haut + 108, droite - x, 10)
         pygame.draw.rect(self.ecran, COUL["champ"], rail)
         if lec.duree:
             pygame.draw.rect(self.ecran, COUL["A"],
