@@ -28,6 +28,10 @@ Start + bouton latéral (ou Échap au clavier) : quitter.
 
 Au clavier (essais sur PC) : joueur A = Z Q S D, E, X, C, F1 ; joueur B = flèches, Entrée, Maj droite, Retour arrière, F2. Son : Tab (A) ou Fin (B) + haut / bas.
 
+### Spectateurs sur la tablette
+
+Avec l'option « Mode spectateur Musse-Zik Arcade » de la [télécommande](../README.md), la tablette affiche la partie : une moitié d'écran par joueur, avec les pochettes du morceau en cours et du suivant.
+
 ## Mode Solo
 
 `./lancer.sh --solo` : un simple lecteur, sans jeu ni décompte, sur le modèle de la télécommande de la tablette. Il nécessite `mpv`. Les deux manettes le commandent.

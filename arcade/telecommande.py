@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Musse-Zik Solo commandé par la télécommande de la tablette.
+# Liaison avec la télécommande de la tablette : elle commande le Solo, ou regarde la partie de l'Arcade.
 # Petit serveur HTTP qui répond comme Kodi (JSON-RPC), pour les seules commandes utilisées par la télécommande :
 # parcourir la musique, lancer la lecture, la piloter. Rien n'est modifiable, rien n'est lisible hors du dossier
 # de musique. Pas de mot de passe : à réserver au réseau de la maison.
@@ -9,7 +9,7 @@ import os
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote_to_bytes, urlsplit
+from urllib.parse import quote, unquote_to_bytes, urlsplit
 
 from arcade import EXT_AUDIO, EXT_IMAGE
 
@@ -40,11 +40,86 @@ def origine_permise(origine):
         return False
 
 
-class Commandes:
-    """Les méthodes de Kodi connues de la télécommande, appliquées au Solo."""
+class Base:
+    """Réponses aux demandes JSON-RPC et contrôle des chemins, communs au Solo et à l'Arcade."""
 
     def __init__(self, app):
         self.app = app
+        self.methodes = {}
+
+    def chemin(self, brut):
+        """Chemin contrôlé : toujours dans le dossier de musique."""
+        racine = self.app.biblio.racine
+        if not isinstance(brut, str) or any(c in brut for c in "\0\r\n"):
+            raise Refus("Chemin incorrect")
+        c = os.path.normpath(brut)
+        if c != racine and not c.startswith(racine.rstrip("/") + "/"):
+            raise Refus("Hors du dossier de musique")
+        return c
+
+    def repondre(self, demande):
+        numero = demande.get("id") if isinstance(demande, dict) else None
+        try:
+            if not isinstance(demande, dict):
+                raise Refus("Demande incorrecte")
+            methode = self.methodes.get(demande.get("method"))
+            if not methode:
+                return {"jsonrpc": "2.0", "id": numero, "error": {"code": -32601, "message": "Commande inconnue"}}
+            p = demande.get("params") or {}
+            if not isinstance(p, dict):
+                raise Refus("Demande incorrecte")
+            return {"jsonrpc": "2.0", "id": numero, "result": methode(p)}
+        except Refus as e:
+            return {"jsonrpc": "2.0", "id": numero, "error": {"code": -32602, "message": str(e)}}
+
+
+class Spectateur(Base):
+    """Arcade : la tablette regarde la partie, sans pouvoir la commander."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.session = "%x" % int(time.time() * 1000)
+        self.images = {}                # dossier -> adresse de la pochette, ou None (aucune, ou pas encore trouvée)
+        self.methodes = {"JSONRPC.Ping": lambda p: "pong", "MusseZik.Partie": self.partie}
+
+    def image(self, dossier):
+        if dossier not in self.images:
+            self.images[dossier] = None
+
+            def chercher():
+                try:
+                    source = self.app.vignettes._trouver_image(dossier)
+                except OSError:
+                    self.images.pop(dossier, None)          # NAS momentanément absent : réessayé
+                    return
+                if source:
+                    self.images[dossier] = "/vfs/" + quote(os.fsencode(source), safe="")
+            threading.Thread(target=chercher, daemon=True).start()
+        return self.images.get(dossier)
+
+    def morceau(self, m):
+        if not m:
+            return None
+        return {"joueur": m.joueur, "titre": m.titre, "dossier": m.dossier, "duree": m.duree,
+                "image": self.image(os.path.dirname(m.chemin))}
+
+    def partie(self, p):
+        app, fin = self.app, self.app.fin
+        en_cours = self.morceau(app.en_cours)
+        if en_cours:
+            en_cours["temps"] = app.lecteur.ecoule()
+        return {"session": self.session, "etat": app.etat, "tour": app.tour, "score": app.enchaines,
+                "joueurs": {j: {"present": j in app.actifs, "elimine": j in app.elimines} for j in "AB"},
+                "enCours": en_cours, "suivant": self.morceau(app.suivant),
+                "fin": {"raison": fin[0], "score": fin[2], "dernier": fin[4].titre if fin[4] else None}
+                if app.etat == "fin" and fin else None}
+
+
+class Commandes(Base):
+    """Solo : les méthodes de Kodi connues de la télécommande."""
+
+    def __init__(self, app):
+        super().__init__(app)
         self.attente = []               # liste préparée par Playlist.Add, lancée par Player.Open
         self.dossier = None             # ou dossier complet à lire
         self.lus = {}
@@ -71,16 +146,6 @@ class Commandes:
         }
 
     # ---------------------------------------------------------------- Chemins
-    def chemin(self, brut):
-        """Chemin contrôlé : toujours dans le dossier de musique."""
-        racine = self.app.biblio.racine
-        if not isinstance(brut, str) or any(c in brut for c in "\0\r\n"):
-            raise Refus("Chemin incorrect")
-        c = os.path.normpath(brut)
-        if c != racine and not c.startswith(racine.rstrip("/") + "/"):
-            raise Refus("Hors du dossier de musique")
-        return c
-
     def audio(self, brut):
         c = self.chemin(brut)
         if not c.lower().endswith(EXT_AUDIO):
@@ -213,22 +278,6 @@ class Commandes:
         self.app.lecteur.regler_son(muet=not self.app.lecteur.muet if v == "toggle" else bool(v))
         return self.app.lecteur.muet
 
-    # ----------------------------------------------------------------
-    def repondre(self, demande):
-        numero = demande.get("id") if isinstance(demande, dict) else None
-        try:
-            if not isinstance(demande, dict):
-                raise Refus("Demande incorrecte")
-            methode = self.methodes.get(demande.get("method"))
-            if not methode:
-                return {"jsonrpc": "2.0", "id": numero, "error": {"code": -32601, "message": "Commande inconnue"}}
-            p = demande.get("params") or {}
-            if not isinstance(p, dict):
-                raise Refus("Demande incorrecte")
-            return {"jsonrpc": "2.0", "id": numero, "result": methode(p)}
-        except Refus as e:
-            return {"jsonrpc": "2.0", "id": numero, "error": {"code": -32602, "message": str(e)}}
-
 
 class Requete(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -320,12 +369,12 @@ class Serveur(ThreadingHTTPServer):
         pass                    # tablette partie en cours de réponse
 
 
-def demarrer(app, port):
+def demarrer(app, port, commandes=Commandes):
     """Ouvre le serveur en arrière-plan ; renvoie None si le port est déjà pris."""
     try:
         s = Serveur(("", port), Requete)
     except OSError:
         return None
-    s.commandes = Commandes(app)
+    s.commandes = commandes(app)
     threading.Thread(target=s.serve_forever, daemon=True).start()
     return s

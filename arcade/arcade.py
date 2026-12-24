@@ -23,7 +23,7 @@ import time
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 ICI = os.path.dirname(os.path.abspath(__file__))
 
 # Surface de travail : la résolution de la borne (5:4). Ailleurs, l'image est mise à l'échelle.
@@ -58,7 +58,7 @@ CONFIG_DEFAUT = {
     "cache": os.path.expanduser("~/.cache/musse-zik-arcade"),
     # Numéro de manette (ordre de détection) de chaque joueur.
     "manettes": {"A": 0, "B": 1},
-    "telecommande": 8080,       # mode Solo : port ouvert à la télécommande de la tablette (0 : aucun)
+    "telecommande": 8080,       # port ouvert à la télécommande de la tablette (0 : aucun)
     # Numéros des boutons (Xin-Mo de la borne : rangée du haut 0 1 2, rangée du bas 3 4 5).
     "boutons": {"choisir": 0, "ouvrir": 3, "remonter": 5, "select": 8, "start": 9,
                 "precedent": 1, "suivant": 2, "pause": 4},      # ces trois-là : mode Solo seulement
@@ -515,6 +515,13 @@ class App:
         self.capuchons = {}             # bouton du curseur de volume, par hauteur
         self.volume_visible = 0.0       # heure de fin du grand affichage du volume
         self.en_marche = True
+
+    def ouvrir_serveur(self):
+        """Mode spectateur de la tablette (le Solo ouvre le sien, avec les commandes)."""
+        port = self.config.get("telecommande")
+        if port:
+            import telecommande
+            self.serveur = telecommande.demarrer(self, port, telecommande.Spectateur)
 
     # ---------------------------------------------------------------- Règles du jeu
     def demarrer(self, joueur):
@@ -1207,7 +1214,9 @@ def main():
         from solo import Solo
         Solo(config).boucle()
     else:
-        App(config).boucle()
+        app = App(config)
+        app.ouvrir_serveur()
+        app.boucle()
 
 
 if __name__ == "__main__":

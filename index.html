@@ -232,6 +232,36 @@
                                         color-mix(in srgb, var(--texte) 50%, var(--panneau)) 5px 7px);
     border:1px solid color-mix(in srgb, var(--texte) 35%, var(--panneau));
     box-shadow:0 4px 8px rgba(0,0,0,.5), inset 0 1px 0 color-mix(in srgb, var(--texte) 40%, transparent), inset 0 -2px 0 rgba(0,0,0,.25); }
+  /* Mode spectateur : la partie de Musse-Zik Arcade, une moitié d écran par joueur (couleurs de la borne) */
+  #spectateur { position:fixed; inset:0; z-index:50; display:none; background:#101014; color:#ececf0; }
+  #spectateur.visible { display:flex; }
+  #spectateur .moitie { --joueur:#2d7dff; flex:1 1 0; min-width:0; display:flex; flex-direction:column; align-items:center;
+                        margin:8px; padding:16px 24px 38px; border:3px solid var(--joueur); border-radius:18px; overflow:hidden; }
+  #spectateur .moitie.b { --joueur:#e62837; }
+  #spectateur .moitie.absent { opacity:.75; border-width:1px; }
+  #spectateur .joueur { font-size:26px; font-weight:700; color:var(--joueur); letter-spacing:.06em; }
+  #spectateur .genre { margin:8px 0 12px; padding:5px 20px; border-radius:20px; font-size:20px; font-weight:700; border:2px solid var(--joueur); }
+  #spectateur .genre.joue { background:var(--joueur); color:#fff; }
+  #spectateur .jaquette { position:relative; flex:0 1 420px; min-height:0; aspect-ratio:1; max-width:100%; border-radius:14px; background:#2c2c36;
+                          display:flex; align-items:center; justify-content:center; font-size:130px; color:#8c8c9b; overflow:hidden; }
+  #spectateur img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  #spectateur .titre { margin-top:14px; font-size:27px; font-weight:700; text-align:center; line-height:1.2; max-width:100%; flex:none;
+                       display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  #spectateur .album { margin-top:4px; font-size:19px; color:#8c8c9b; max-width:100%; flex:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #spectateur .chrono { margin-top:auto; font-size:46px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; flex:none; }
+  #spectateur .avance { width:100%; height:8px; margin-top:6px; border-radius:4px; background:#2c2c36; overflow:hidden; flex:none; }
+  #spectateur .avance i { display:block; height:100%; width:0; background:var(--joueur); }
+  #spectateur .ensuite { width:100%; margin-top:14px; display:flex; align-items:center; gap:14px; flex:none; }
+  #spectateur .ensuite .jaquette { flex:none; width:92px; font-size:40px; border-radius:8px; }
+  #spectateur .ensuite small { display:block; color:var(--joueur); font-weight:700; font-size:15px; }
+  #spectateur .ensuite span { min-width:0; font-size:20px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #spectateur .annonce { margin:auto; text-align:center; font-size:24px; color:#8c8c9b; }
+  #spectateur .annonce b { display:block; margin-bottom:12px; font-size:48px; color:#ececf0; }
+  #spectateur .annonce b.perdu { color:#eb4b50; }
+  #spectateur .score { position:absolute; left:50%; bottom:0; transform:translateX(-50%); padding:6px 22px; border-radius:16px 16px 0 0;
+                       background:#1c1c22; font-size:18px; color:#8c8c9b; white-space:nowrap; }
+  #spectateur .fermer { position:absolute; left:50%; top:0; transform:translateX(-50%); padding:10px 24px 12px; border-radius:0 0 16px 16px;
+                        background:#1c1c22; color:#8c8c9b; font-size:17px; }
 </style>
 </head>
 <body>
@@ -272,13 +302,14 @@
     </div>
   </div>
 </div>
+<div id="spectateur"></div>
 <script>
 "use strict";
 window.addEventListener("error", e => { const c = document.getElementById("contenu");
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.message).replace(/</g, "&lt;")}</small></div>`; });
 window.addEventListener("unhandledrejection", e => { const c = document.getElementById("contenu");
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.reason).replace(/</g, "&lt;")}</small></div>`; });
-// Musse-Zik 0.6.0 : télécommande de Kodi (raspizik) et de la borne (Musse-Zik Solo, qui répond comme Kodi).
+// Musse-Zik 0.7.0 : télécommande de Kodi (raspizik) et de la borne (Musse-Zik Solo, qui répond comme Kodi).
 // Kodi : les identifiants sont demandés (ou retenus) par le menu de la tablette. Borne : aucun identifiant.
 const APPAREILS = {
   kodi: { nom: "Kodi", adresse: "http://192.168.1.58:8080", identifiants: "include", aide: "Vérifiez que raspizik est allumé" },
@@ -806,6 +837,81 @@ function masterAffiche() {
 function majNavMix() { $("nav-mix").classList.toggle("cache", !mixageActif()); }
 majNavMix();
 
+// Mode spectateur (option des paramètres, désactivée par défaut) : quand Musse-Zik Arcade est ouvert sur la borne,
+// la partie s affiche en plein écran, quel que soit l appareil commandé.
+const SPECTATEUR_CLE = "musse-zik-spectateur";
+const spectateurActif = () => localStorage.getItem(SPECTATEUR_CLE) === "1";
+const ecranPartie = $("spectateur");
+let partie = null, partieRecue = 0, partieFermee = null, partieRatees = 0, minuteriePartie = null;
+async function demanderPartie() {
+  const arret = new AbortController(), minuterie = setTimeout(() => arret.abort(), 4000);
+  try {
+    const r = await fetch(APPAREILS.borne.adresse + "/jsonrpc", { method: "POST", credentials: "omit", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "MusseZik.Partie" }), signal: arret.signal });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return (await r.json()).result || null;      // le Solo ne connaît pas cette demande : pas de partie
+  } finally { clearTimeout(minuterie); }
+}
+async function suivrePartie() {
+  clearTimeout(minuteriePartie); minuteriePartie = null;
+  if (!spectateurActif()) return montrerPartie(null);
+  if (!document.hidden) {
+    try { const p = await demanderPartie(); partieRatees = 0; montrerPartie(spectateurActif() ? p : null); }
+    catch (e) { if (++partieRatees >= 3) montrerPartie(null); }      // une réponse perdue ne ferme pas l écran
+  }
+  clearTimeout(minuteriePartie);
+  if (spectateurActif()) minuteriePartie = setTimeout(suivrePartie, partie ? 1000 : 5000);
+}
+function moitiePartie(j) {
+  const p = partie, x = p.joueurs[j], duo = p.joueurs.A.present && p.joueurs.B.present;
+  const jaquette = m => `<div class="jaquette">♪${m.image ? `<img src="${echap(APPAREILS.borne.adresse + m.image)}" alt="" onerror="this.remove()">` : ""}</div>`;
+  const encours = p.enCours && p.enCours.joueur === j ? p.enCours : null, suivant = p.suivant && p.suivant.joueur === j ? p.suivant : null;
+  const annonce = (titre, texte, classe) => `<div class="annonce"><b class="${classe || ""}">${titre}</b>${texte}</div>`;
+  const grand = encours || suivant;
+  let corps;
+  if (grand) {
+    corps = `<div class="genre${encours ? " joue" : ""}">${encours ? "EN COURS" : "À VENIR"}</div>${jaquette(grand)}
+      <div class="titre">${echap(grand.titre)}</div><div class="album">${echap(grand.dossier)}</div>`;
+    if (encours) corps += `<div class="chrono" data-chrono></div><div class="avance"><i data-avance></i></div>`;
+    if (encours && suivant) corps += `<div class="ensuite">${jaquette(suivant)}<span><small>À VENIR</small>${echap(suivant.titre)}</span></div>`;
+  }
+  else if (p.etat === "fin") corps = annonce("GAME OVER", j === "A" ? echap(p.fin?.raison || "") : `Morceaux enchaînés : ${p.fin?.score ?? 0}`, "perdu");
+  else if (x.elimine) corps = annonce("GAME OVER", "Start pour revenir dans la partie", "perdu");
+  else if (!x.present) corps = annonce("PUSH START", p.etat === "titre" ? "pour commencer" : "pour rejoindre la partie");
+  else if (!p.enCours) corps = annonce("À VOUS !", "Choisissez un morceau");
+  else if (duo && p.tour === j) corps = annonce("À VOUS !", "Préparez le morceau suivant");
+  else corps = annonce("♪", "En attente");
+  return `<section class="moitie ${j.toLowerCase()}${x.present || x.elimine || p.etat === "fin" ? "" : " absent"}"><div class="joueur">JOUEUR ${j}</div>${corps}</section>`;
+}
+let clePartie = null;
+function montrerPartie(p) {
+  const avant = ecranPartie.classList.contains("visible");
+  partie = p; partieRecue = performance.now();
+  const visible = !!p && p.session !== partieFermee;
+  ecranPartie.classList.toggle("visible", visible);
+  if (!visible) {
+    if (avant) { ecranPartie.innerHTML = ""; clePartie = null; if (BORNE && vueCourante) afficher(vueCourante); }
+    return;
+  }
+  // Redessiné seulement si quelque chose a changé (le temps qui passe est mis à jour à part).
+  const cle = JSON.stringify({ ...p, enCours: p.enCours && { ...p.enCours, temps: 0 } });
+  if (cle !== clePartie) {
+    clePartie = cle;
+    ecranPartie.innerHTML = moitiePartie("A") + moitiePartie("B") +
+      `<button class="fermer" data-fermer-partie>✕ Télécommande</button>` + (p.etat === "partie" ? `<div class="score">Morceaux enchaînés : ${p.score}</div>` : "");
+  }
+  majTempsPartie();
+}
+function majTempsPartie() {
+  const m = partie?.enCours, chrono = ecranPartie.querySelector("[data-chrono]");
+  if (!m || !chrono) return;
+  const temps = m.temps + (performance.now() - partieRecue) / 1000;
+  chrono.textContent = duree(m.duree ? m.duree - temps : temps);
+  ecranPartie.querySelector("[data-avance]").style.width = (m.duree ? Math.min(100, temps / m.duree * 100) : 0) + "%";
+}
+setInterval(majTempsPartie, 500);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && spectateurActif()) suivrePartie(); });
+
 // Sections des paramètres ouvertes ou fermées (retenu sur la tablette).
 const SECTIONS_CLE = "kodi-sections-reglages";
 const sectionsOuvertes = () => { try { return JSON.parse(localStorage.getItem(SECTIONS_CLE)) || {}; } catch (e) { return {}; } };
@@ -960,6 +1066,9 @@ const vues = {
       section("mixage", `<span class="ico ico-mix" style="width:28px;height:28px"></span>`, "Mixage", mixageActif() ? "Table de mixage affichée" : "Table de mixage masquée", `
         <button data-mixage><span class="vignette"><span class="case${mixageActif() ? " cochee" : ""}">${mixageActif() ? "✓" : ""}</span></span>
           <span class="nom">Table de mixage<br><small style="color:var(--doux)">Ajoute le bouton de la table de mixage en haut : Master, piste A (la musique), piste B</small></span></button>`) +
+      section("spectateur", "🕹", "Arcade", spectateurActif() ? "Mode spectateur activé" : "Mode spectateur désactivé", `
+        <button data-spectateur><span class="vignette"><span class="case${spectateurActif() ? " cochee" : ""}">${spectateurActif() ? "✓" : ""}</span></span>
+          <span class="nom">Mode spectateur Musse-Zik Arcade<br><small style="color:var(--doux)">Affiche la partie en cours sur la borne : joueurs A et B, pochettes</small></span></button>`) +
       `</div></div>`;
   },
   async mixage() {
@@ -1216,6 +1325,12 @@ document.addEventListener("click", e => {
     localStorage.setItem(MIXAGE_CLE, mixageActif() ? "0" : "1"); majNavMix();
     afficher(() => vues.parametres(), "parametres", contenu.scrollTop);
   }
+  else if (d.spectateur !== undefined) {
+    localStorage.setItem(SPECTATEUR_CLE, spectateurActif() ? "0" : "1"); partieFermee = null; suivrePartie();
+    afficher(() => vues.parametres(), "parametres", contenu.scrollTop);
+  }
+  // Retour à la télécommande jusqu à la prochaine ouverture de l Arcade (ou en recochant l option).
+  else if (d.fermerPartie !== undefined) { partieFermee = partie?.session; montrerPartie(partie); }
   else if (d.themeAleatoire !== undefined) { localStorage.setItem(THEME_ALEATOIRE_CLE, themeAleatoire() ? "0" : "1"); afficher(() => vues.parametres(), "parametres"); }
   else if (d.viderMemoire !== undefined && !b.classList.contains("a-confirmer")) {
     // Premier appui : demande de confirmation sur la ligne elle-même (sans fenêtre), annulée après 5 s.
@@ -1505,6 +1620,7 @@ setInterval(() => { if (!document.hidden) actualiser(); }, 2000);
 // Démarrage : « En cours » si quelque chose joue, sinon « Musique ».
 actualiser().then(() => allerVers(etat.joueur !== null ? "encours" : "artistes")).then(chargerSources)
   .then(() => setTimeout(verifierIndex, 5000));
+suivrePartie();
 </script>
 </body>
 </html>

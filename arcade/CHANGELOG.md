@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.2.0] – 2026-12-24
+
+### Ajouté
+
+- Arcade : la tablette peut suivre la partie (mode spectateur de la télécommande 0.7.0), sans pouvoir la commander.
+
 ## [1.1.0] – 2026-12-24
 
 ### Ajouté

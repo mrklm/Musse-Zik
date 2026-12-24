@@ -3,6 +3,12 @@
 Toutes les modifications notables de ce projet sont documentées dans ce fichier.  
 Le format est inspiré de *Keep a Changelog* et le versionnement suit une logique sémantique pragmatique.
 
+## [0.7.0] – 2026-12-24
+
+### Ajouté
+
+- Paramètres : option « Mode spectateur Musse-Zik Arcade » (désactivée par défaut). Quand l'Arcade (1.2.0 ou plus) est ouvert sur la borne, l'écran se partage entre les joueurs A et B, avec les pochettes du morceau en cours et du suivant.
+
 ## [0.6.0] – 2026-12-24
 
 ### Ajouté
