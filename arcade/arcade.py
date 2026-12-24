@@ -24,7 +24,7 @@ import unicodedata
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 ICI = os.path.dirname(os.path.abspath(__file__))
 
 # Surface de travail : la résolution de la borne (5:4). Ailleurs, l'image est mise à l'échelle.
@@ -388,7 +388,8 @@ class Panneau:
                 entrees, mode, erreur = [], "liste", "Dossier illisible : %s" % (e.strerror or e)
             if numero != self.numero:
                 return
-            self.lettres = {lettre_de(e.nom) for e in entrees} if mode == "grille" and len(entrees) >= 15 else set()
+            dossiers = [e.nom for e in entrees if e.type == "d"]
+            self.lettres = set(map(lettre_de, dossiers)) if mode == "grille" and len(dossiers) >= 15 else set()
             self.entrees, self.mode, self.erreur = entrees, mode, erreur
             self.sel = min(self.sel, max(0, len(entrees) - 1))
             self.chargement = False
@@ -1101,13 +1102,6 @@ class App:
         elif not p.entrees:
             self.texte("Dossier vide", 26, COUL["doux"], contenu.center, "center")
         elif p.mode == "grille":
-            if p.lettres:       # sur le bord extérieur : à gauche pour A, à droite pour B
-                bord = pygame.Rect(contenu.x if p.cote == "A" else contenu.right - LARG_ALPHABET, contenu.y,
-                                   LARG_ALPHABET, contenu.height)
-                self.dessiner_alphabet(p, bord, coul)
-                contenu.width -= LARG_ALPHABET
-                if p.cote == "A":
-                    contenu.x += LARG_ALPHABET
             self.dessiner_grille(p, contenu, coul)
         else:
             self.dessiner_liste(p, contenu, coul)
@@ -1115,7 +1109,7 @@ class App:
     def dessiner_alphabet(self, p, zone, coul):
         """Repère dans la liste : lettre du dossier choisi en pastille, lettres sans dossier estompées."""
         e = p.courante()
-        actuelle = lettre_de(e.nom) if e else None
+        actuelle = lettre_de(e.nom) if e and e.type == "d" else None
         haut = (zone.height - 12) / len(LETTRES)
         for i, c in enumerate(LETTRES):
             centre = (zone.centerx, zone.y + 6 + int((i + 0.5) * haut))
@@ -1126,6 +1120,12 @@ class App:
                 self.texte(c, 18, COUL["texte"] if c in p.lettres else COUL["champ"], centre, "center", True)
 
     def dessiner_grille(self, p, zone, coul):
+        if p.lettres:           # alphabet sur le bord extérieur : à gauche pour A (et en Solo), à droite pour B
+            gauche = p.cote == "A"
+            self.dessiner_alphabet(p, pygame.Rect(zone.x if gauche else zone.right - LARG_ALPHABET, zone.y,
+                                                  LARG_ALPHABET, zone.height), coul)
+            zone = pygame.Rect(zone.x + (LARG_ALPHABET if gauche else 0), zone.y,
+                               zone.width - LARG_ALPHABET, zone.height)
         lignes = max(1, zone.height // CELLULE_H)
         larg = (zone.width - 10) // p.colonnes          # 10 : barre de défilement
         ligne_sel = p.sel // p.colonnes

@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.0] – 2026-12-25
+
+### Ajouté
+
+- Solo : alphabet à gauche des dossiers, comme dans l'Arcade.
+
 ## [1.3.0] – 2026-12-25
 
 ### Ajouté
