@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.0] – 2026-12-24
+
+### Ajouté
+
+- Arcade : réglage du son avec bouton latéral + joystick haut / bas, comme en mode Solo ; le niveau est affiché dans le bandeau du haut.
+
 ## [0.9.1] – 2026-12-24
 
 ### Modifié

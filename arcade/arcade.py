@@ -7,20 +7,23 @@
 # Pas de suivant à la fin du morceau : silence, GAME OVER.
 # Compatible Python 3.7 / pygame 1.9 (Raspbian 10 de la borne) et pygame 2 (PC de développement).
 import argparse
+import atexit
 import hashlib
 import json
 import os
 import random
 import shutil
+import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
-VERSION = "0.9.1"
+VERSION = "1.0.0"
 ICI = os.path.dirname(os.path.abspath(__file__))
 
 # Surface de travail : la résolution de la borne (5:4). Ailleurs, l'image est mise à l'échelle.
@@ -33,6 +36,7 @@ CELLULE_L, CELLULE_H = LARG_PANNEAU // COLONNES, 232
 TAILLE_VIGNETTE = 180
 HAUT_LIGNE = 52
 REPETITION_DELAI, REPETITION_PAS = 0.35, 0.09
+PAS_VOLUME = 5
 
 EXT_AUDIO = (".mp3", ".flac", ".ogg", ".oga", ".m4a", ".aac", ".wav", ".opus", ".wma", ".aif", ".aiff")
 EXT_IMAGE = (".jpg", ".jpeg", ".png")
@@ -271,15 +275,45 @@ class Lecteur:
             self.commande = None
         self.proc = None
         self.debut = 0.0
+        self.volume, self.muet = 100, False
+        self.a_regler = False           # volume pas encore transmis à mpv (il vient de démarrer)
+        dossier = tempfile.mkdtemp(prefix="musse-zik-")
+        atexit.register(shutil.rmtree, dossier, True)
+        self.adresse = os.path.join(dossier, "mpv")
 
     def jouer(self, chemin):
         self.arreter()
         if not self.commande:
             return False
-        self.proc = subprocess.Popen(self.commande + [chemin], stdin=subprocess.DEVNULL,
+        if self.commande[0] == "mpv":
+            son = ["--input-ipc-server=" + self.adresse, "--volume=%d" % self.volume]
+        else:
+            son = ["-volume", str(self.volume)]     # ffplay : pas de réglage en cours de lecture
+        self.a_regler = False
+        self.proc = subprocess.Popen(self.commande + son + [chemin], stdin=subprocess.DEVNULL,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.debut = time.monotonic()
         return True
+
+    def regler_son(self, volume, muet=False):
+        self.volume, self.muet = volume, muet
+        self.a_regler = bool(self.commande and self.commande[0] == "mpv")
+        self.transmettre()
+
+    def transmettre(self):
+        """Envoie le volume au mpv en cours ; réessayé à l'image suivante s'il n'écoute pas encore."""
+        if not self.a_regler or not self.proc:
+            return
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            s.settimeout(0.05)
+            s.connect(self.adresse)
+            s.sendall((json.dumps({"command": ["set_property", "volume", self.volume]}) + "\n").encode("ascii"))
+            self.a_regler = False
+        except OSError:
+            pass
+        finally:
+            s.close()
 
     def fini(self):
         return self.proc is not None and self.proc.poll() is not None
@@ -476,6 +510,8 @@ class App:
         self.fin = None                 # (raison, couleur, score, heure) de la dernière partie
         self.pochettes = {}             # pochettes du bandeau (vignettes agrandies)
         self.flash = None
+        self.capuchons = {}             # bouton du curseur de volume, par hauteur
+        self.volume_visible = 0.0       # heure de fin du grand affichage du volume
         self.en_marche = True
 
     # ---------------------------------------------------------------- Règles du jeu
@@ -593,18 +629,33 @@ class App:
                 elif joueur not in self.actifs:
                     self.rejoindre(joueur)
             return
-        if self.etat != "partie" or joueur not in self.actifs:
+        # Bouton latéral (« select ») tenu : le joystick du même côté règle le son, même sans jouer.
+        son = "select" in tenus and action in DIRECTIONS
+        if self.etat != "partie" or (joueur not in self.actifs and not son):
             return
         p = self.panneaux[joueur]
         if action in DIRECTIONS:
-            p.deplacer(*DIRECTIONS[action])
-            self.tenu[joueur] = [action, time.monotonic() + REPETITION_DELAI]
+            self.diriger(joueur, action, son)
+            self.tenu[joueur] = [action, time.monotonic() + REPETITION_DELAI, son]
         elif action == "choisir":
             p.choisir()
         elif action == "ouvrir":
             p.ouvrir()
         elif action == "remonter":
             p.remonter()
+
+    def diriger(self, joueur, action, son):
+        """Joystick : déplace la sélection, ou règle le son (bouton latéral tenu, haut et bas)."""
+        if not son:
+            self.panneaux[joueur].deplacer(*DIRECTIONS[action])
+        elif action in ("haut", "bas"):
+            v = self.lecteur.volume // PAS_VOLUME * PAS_VOLUME
+            if action == "haut":
+                v += PAS_VOLUME
+            elif v == self.lecteur.volume:
+                v -= PAS_VOLUME
+            self.lecteur.regler_son(volume=max(0, min(100, v)), muet=False)
+            self.volume_visible = time.monotonic() + 1.5
 
     def relacher(self, joueur, action):
         self.boutons_tenus[joueur].discard(action)
@@ -667,9 +718,10 @@ class App:
     def mettre_a_jour(self):
         maintenant = time.monotonic()
         for joueur, t in list(self.tenu.items()):
-            if maintenant >= t[1] and joueur in self.actifs:
-                self.panneaux[joueur].deplacer(*DIRECTIONS[t[0]])
+            if maintenant >= t[1] and (joueur in self.actifs or t[2]):
+                self.diriger(joueur, t[0], t[2])
                 t[1] = maintenant + REPETITION_PAS
+        self.lecteur.transmettre()
         if self.etat == "partie" and self.en_cours and self.lecteur.fini():
             self.passer()
         if self.flash and maintenant > self.flash[2]:
@@ -730,7 +782,9 @@ class App:
             for p in self.panneaux.values():
                 self.dessiner_panneau(p)
             self.dessiner_liserets()
-            if self.flash:
+            if time.monotonic() < self.volume_visible:
+                self.dessiner_grand_volume(HAUT_BANDEAU + 85)
+            elif self.flash:
                 texte, coul, _ = self.flash
                 img = self.rendu(texte, 26, COUL["fond"], True, L - 200)
                 r = img.get_rect(center=(L // 2, HAUT_BANDEAU + 30))
@@ -739,6 +793,63 @@ class App:
         if not self.plein_ecran:
             pygame.draw.rect(self.ecran, COUL["panneau"], (0, self.bas, L, H - self.bas))
             self.texte(self.aide_clavier, 14, COUL["doux"], (L // 2, self.bas + 13), "center")
+
+    def capuchon(self, haut):
+        """Bouton de fader de la télécommande : dégradé gris, trait blanc au milieu (28 × 52, à l'échelle)."""
+        img = self.capuchons.get(haut)
+        if img is None:
+            k = 4                           # dessiné en grand puis réduit : bords lissés
+            l, h, r = 28 * k, 52 * k, 5 * k
+            grand = pygame.Surface((l, h), pygame.SRCALPHA)
+            paliers = ((0.0, 0x8a), (0.45, 0x4a), (0.55, 0x3a), (1.0, 0x6a))
+            for y in range(h):
+                t = y / (h - 1)
+                for (t0, g0), (t1, g1) in zip(paliers, paliers[1:]):
+                    if t <= t1:
+                        g = int(g0 + (g1 - g0) * (t - t0) / (t1 - t0))
+                        break
+                pygame.draw.line(grand, (g, g, g, 255), (0, y), (l, y))
+            pygame.draw.rect(grand, (255, 255, 255, 255), (12 * k + k // 2, 0, 3 * k, h))
+            # Bord gris clair et coins arrondis
+            for retrait, coul in ((0, (0x77, 0x77, 0x77, 255)), (k, None)):
+                forme = pygame.Surface((l, h), pygame.SRCALPHA)
+                a, b, c = retrait, l - retrait, h - retrait
+                blanc = (255, 255, 255, 255)
+                pygame.draw.rect(forme, blanc, (r, a, l - 2 * r, c - a))
+                pygame.draw.rect(forme, blanc, (a, r, b - a, h - 2 * r))
+                for x in (r, l - r):
+                    for y in (r, h - r):
+                        pygame.draw.circle(forme, blanc, (x, y), r - retrait)
+                if coul:
+                    fond = forme
+                    fond.fill(coul, None, pygame.BLEND_RGBA_MULT)
+                else:
+                    grand.blit(forme, (0, 0), None, pygame.BLEND_RGBA_MULT)
+                    fond.blit(grand, (0, 0))
+            img = self.capuchons[haut] = pygame.transform.smoothscale(fond, (haut * 28 // 52, haut)).convert_alpha()
+        return img
+
+    def curseur_volume(self, rail, haut, corps):
+        """Niveau du son, suivi de sa valeur ; gris quand le son est coupé depuis la tablette."""
+        lec = self.lecteur
+        v, coul = lec.volume, COUL["doux"] if lec.muet else COUL["A"]
+        bouton = self.capuchon(haut)
+        demi = bouton.get_width() // 2
+        x = rail.x + demi + int((rail.width - 2 * demi) * v / 100)      # le bouton ne dépasse pas du rail
+        pygame.draw.rect(self.ecran, (0x33, 0x33, 0x33), rail.inflate(2, 2))
+        pygame.draw.rect(self.ecran, (5, 5, 5), rail)
+        pygame.draw.rect(self.ecran, coul, (rail.x, rail.y, x - rail.x, rail.height))
+        self.ecran.blit(bouton, bouton.get_rect(center=(x, rail.centery)))
+        self.texte("Muet" if lec.muet else str(v), corps, COUL["texte"], (rail.right + 16, rail.centery),
+                   "midleft", True)
+
+    def dessiner_grand_volume(self, y):
+        cadre = pygame.Rect(0, 0, 700, 110)
+        cadre.center = (L // 2, y)
+        pygame.draw.rect(self.ecran, COUL["panneau"], cadre)
+        pygame.draw.rect(self.ecran, COUL["A"], cadre, 3)
+        self.texte("SON", 34, COUL["texte"], (cadre.x + 28, cadre.centery), "midleft", True)
+        self.curseur_volume(pygame.Rect(cadre.x + 140, cadre.centery - 10, 400, 16), 84, 40)
 
     def dessiner_liserets(self):
         """Liseret aux couleurs de chaque joueur, séparés au milieu par un espace sombre."""
@@ -857,6 +968,8 @@ class App:
         pygame.draw.line(self.ecran, COUL["champ"], (0, HAUT_BANDEAU - 1), (L, HAUT_BANDEAU - 1), 2)
         self.dessiner_pupitre("texte" if self.duo() else self.actifs[0], (L - 12, 8), PETIT_PUPITRE, "topright")
         droite = L - 12 - PETIT_PUPITRE[0] - 20         # place restante, à gauche du schéma
+        self.texte("Latéral + ↕ : son", 16, COUL["doux"], (885, 173), "topright")
+        self.curseur_volume(pygame.Rect(905, 178, 130, 10), 42, 20)
         m = self.en_cours
         if not m:
             if self.elimines and not self.duo():
@@ -904,7 +1017,7 @@ class App:
         if self.suivant:
             s = self.suivant
             self.texte("SUIVANT · joueur %s" % s.joueur, 18, COUL[s.joueur], (24, y + 6), gras=True)
-            self.texte(s.titre, 26, COUL["texte"], (250, y), largeur=L - 500)
+            self.texte(s.titre, 26, COUL["texte"], (250, y), largeur=480)
         else:
             if self.duo():
                 msg, c = "Joueur %s : choisissez le morceau suivant !" % self.tour, COUL[self.tour]
