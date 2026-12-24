@@ -3,6 +3,13 @@
 Toutes les modifications notables de ce projet sont documentées dans ce fichier.  
 Le format est inspiré de *Keep a Changelog* et le versionnement suit une logique sémantique pragmatique.
 
+## [0.6.0] – 2026-12-24
+
+### Ajouté
+
+- Choix de l'appareil commandé, « Kodi » ou « Borne » (Musse-Zik Solo, à partir d'Arcade 0.7.0), dans la barre du haut. Dossiers, pochettes et recherche sont mémorisés séparément.
+- Borne : bouton « Random » (lecture au hasard sans fin).
+
 ## [0.5.0] – 2026-12-21
 
 ### Ajouté

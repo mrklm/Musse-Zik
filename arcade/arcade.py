@@ -20,7 +20,7 @@ import time
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 ICI = os.path.dirname(os.path.abspath(__file__))
 
 # Surface de travail : la résolution de la borne (5:4). Ailleurs, l'image est mise à l'échelle.
@@ -53,6 +53,7 @@ CONFIG_DEFAUT = {
     "cache": os.path.expanduser("~/.cache/musse-zik-arcade"),
     # Numéro de manette (ordre de détection) de chaque joueur.
     "manettes": {"A": 0, "B": 1},
+    "telecommande": 8080,       # mode Solo : port ouvert à la télécommande de la tablette (0 : aucun)
     # Numéros des boutons (Xin-Mo de la borne : rangée du haut 0 1 2, rangée du bas 3 4 5).
     "boutons": {"choisir": 0, "ouvrir": 3, "remonter": 5, "select": 8, "start": 9,
                 "precedent": 1, "suivant": 2, "pause": 4},      # ces trois-là : mode Solo seulement

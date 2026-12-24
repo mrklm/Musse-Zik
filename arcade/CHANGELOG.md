@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.0] – 2026-12-24
+
+### Ajouté
+
+- Solo : commande depuis la télécommande Musse-Zik de la tablette (0.6.0 ou plus), par le réseau de la maison. Port réglable (`telecommande`, 8080 par défaut, 0 pour désactiver).
+
 ## [0.6.0] – 2026-12-24
 
 ### Ajouté

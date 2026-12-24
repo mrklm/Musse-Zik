@@ -16,6 +16,7 @@ import time
 import pygame
 
 import arcade
+import telecommande
 from arcade import COUL, DIRECTIONS, H, L, App, Entree, Panneau, duree_texte, recadrer
 
 HAUT_TETE = 64
@@ -38,6 +39,7 @@ class LecteurMpv:
         self.liste = []
         self.index = {}
         self.numero = 0
+        self.volume, self.muet = 100, False
         self.oublier()
         if self.disponible:
             threading.Thread(target=self._demarrer, daemon=True).start()
@@ -65,6 +67,7 @@ class LecteurMpv:
         threading.Thread(target=self._ecouter, args=(s,), daemon=True).start()
         for i, nom in enumerate(("path", "duration", "pause", "idle-active")):
             self.commander("observe_property", i + 1, nom)
+        self.regler_son()
         self.pret.set()
 
     def commander(self, *commande, **options):
@@ -170,6 +173,15 @@ class LecteurMpv:
     def basculer_pause(self):
         if self.actif:
             self.commander("cycle", "pause")
+
+    def regler_son(self, volume=None, muet=None):
+        """Volume du lecteur seul (0 à 100), gardé si mpv doit être relancé."""
+        if volume is not None:
+            self.volume = volume
+        if muet is not None:
+            self.muet = muet
+        self.commander("set_property", "volume", self.volume)
+        self.commander("set_property", "mute", self.muet)
 
     def demander_temps(self):
         self.commander("get_property", "time-pos", request_id=100)
@@ -310,6 +322,8 @@ class Solo(App):
         self.hasard_limite = 0.0
         self.tirage = False             # un tirage est en préparation
         self.prochain_tirage = 0.0
+        port = config.get("telecommande")
+        self.serveur = telecommande.demarrer(self, port) if port else None
         if self.musique_ok:
             self.musique.aller(self.biblio.racine)
 
@@ -409,6 +423,18 @@ class Solo(App):
                 if demande == self.demande:
                     self.tirage = False
         threading.Thread(target=travail, daemon=True).start()
+
+    def au_hasard_actif(self):
+        return self.hasard is not None and self.hasard == self.demande
+
+    def stopper(self):
+        self.demande += 1               # met fin aussi à la lecture au hasard
+        self.lecteur.commander("stop")
+
+    def montrer_partie(self):
+        """Lecture lancée depuis la tablette : l'écran de titre laisse la place à la musique."""
+        if self.etat == "titre":
+            self.etat = "partie"
 
     def suivre_hasard(self, maintenant):
         if self.hasard != self.demande or self.tirage:

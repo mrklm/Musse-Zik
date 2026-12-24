@@ -23,6 +23,10 @@
   nav button.rond { width:56px; height:56px; border-radius:28px; font-size:28px; border:1px solid var(--bord); color:var(--doux); flex:none; }
   nav button.actif { background:var(--texte); color:var(--fond); }
   nav button:disabled { opacity:.3; }
+  /* Appareil commandé : Kodi ou la borne */
+  nav .appareils { display:flex; border:1px solid var(--bord); border-radius:28px; padding:4px; margin-right:8px; flex:none; }
+  nav .appareils button { height:46px; padding:0 20px; border-radius:23px; font-size:17px; color:var(--doux); }
+  nav .appareils button.choisi { background:var(--accent); color:var(--sur-accent); font-weight:600; }
   nav .separateur { width:1px; height:36px; background:var(--bord); margin:0 4px; }
 
   /* Barres de défilement larges, faciles à saisir au doigt */
@@ -138,6 +142,8 @@
   #bas .commandes { display:flex; align-items:center; gap:12px; }
   .commande { width:60px; height:60px; border-radius:30px; font-size:26px; border:1px solid var(--bord); flex:none; }
   .commande.principale { width:70px; height:70px; border-radius:35px; background:var(--texte); color:var(--fond); font-size:30px; }
+  .commande.cache { display:none; }
+  .commande.allume { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent); }
   .commande.mode { width:50px; height:50px; font-size:20px; color:var(--doux); }
   .commande.mode.on { color:var(--accent); border-color:var(--accent); }
   #bas .volume { display:flex; align-items:center; gap:10px; justify-content:flex-end; font-size:24px; }
@@ -235,13 +241,16 @@
     <button class="onglet" data-vue="artistes" title="Musique" aria-label="Musique"><span class="ico ico-musique"></span></button>
     <button class="onglet" data-vue="recherche" title="Rechercher" aria-label="Rechercher"><span class="ico ico-recherche"></span></button>
     <span class="espace"></span>
+    <span class="appareils" role="group" aria-label="Appareil commandé">
+      <button data-appareil="kodi">Kodi</button><button data-appareil="borne">Borne</button>
+    </span>
     <button class="rond" id="nav-haut" data-haut title="Dossier parent" aria-label="Dossier parent"><span class="ico ico-haut"></span></button>
     <button class="rond" id="nav-accueil" data-accueil title="Dossier par défaut" aria-label="Dossier par défaut"><span class="ico ico-accueil"></span></button>
     <span class="separateur"></span>
     <button class="rond cache" id="nav-mix" data-vue="mixage" title="Table de mixage" aria-label="Table de mixage"><span class="ico ico-mix"></span></button>
     <button class="rond" id="reglages" data-vue="parametres" title="Paramètres" aria-label="Paramètres"><span class="ico ico-reglages"></span></button>
   </nav>
-  <div id="contenu"><div class="message">Connexion à Kodi…</div></div>
+  <div id="contenu"><div class="message">Connexion…</div></div>
   <div id="bas">
     <div id="progression"><div class="piste"></div><div class="rempli" id="rempli"></div></div>
     <div class="ligne">
@@ -254,6 +263,7 @@
         <button class="commande" data-cmd="stop" title="Arrêt">⏹</button>
         <button class="commande principale" data-cmd="pause" id="b-pause" title="Lecture / pause">▶</button>
         <button class="commande" data-cmd="suivant" title="Suivant">⏭</button>
+        <button class="commande cache" data-cmd="hasard" id="b-hasard" title="Random : lecture au hasard sans fin" aria-label="Random">🎲</button>
       </div>
       <div class="volume">
         <button data-cmd="muet" id="b-muet" title="Couper / rétablir le son" aria-label="Couper ou rétablir le son"><span class="ico ico-son"></span></button>
@@ -268,8 +278,25 @@ window.addEventListener("error", e => { const c = document.getElementById("conte
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.message).replace(/</g, "&lt;")}</small></div>`; });
 window.addEventListener("unhandledrejection", e => { const c = document.getElementById("contenu");
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.reason).replace(/</g, "&lt;")}</small></div>`; });
-// Musse-Zik 0.5.0 : télécommande Kodi (raspizik). Les identifiants sont demandés (ou retenus) par le menu de la tablette.
-const KODI = "http://192.168.1.58:8080";
+// Musse-Zik 0.6.0 : télécommande de Kodi (raspizik) et de la borne (Musse-Zik Solo, qui répond comme Kodi).
+// Kodi : les identifiants sont demandés (ou retenus) par le menu de la tablette. Borne : aucun identifiant.
+const APPAREILS = {
+  kodi: { nom: "Kodi", adresse: "http://192.168.1.58:8080", identifiants: "include", aide: "Vérifiez que raspizik est allumé" },
+  borne: { nom: "La borne", adresse: "http://192.168.1.161:8080", identifiants: "omit", aide: "Vérifiez que Musse-Zik Solo est ouvert sur la borne" }
+};
+const APPAREIL_CLE = "musse-zik-appareil";
+const appareil = APPAREILS[localStorage.getItem(APPAREIL_CLE)] ? localStorage.getItem(APPAREIL_CLE) : "kodi";
+const { nom: NOM, adresse: KODI, identifiants: IDENTIFIANTS, aide: AIDE } = APPAREILS[appareil];
+const BORNE = appareil === "borne";
+// Dossiers, images, positions et index : une mémoire par appareil (les chemins diffèrent).
+const cleAppareil = cle => BORNE ? cle.replace(/^kodi-/, "borne-") : cle;
+document.querySelectorAll("[data-appareil]").forEach(b => {
+  b.classList.toggle("choisi", b.dataset.appareil === appareil);
+  b.setAttribute("aria-pressed", b.dataset.appareil === appareil);
+  // La page repart à neuf : aucune réponse de l ancien appareil ne peut se mêler au nouveau.
+  b.onclick = () => { if (b.dataset.appareil !== appareil) { localStorage.setItem(APPAREIL_CLE, b.dataset.appareil); location.reload(); } };
+});
+document.getElementById("b-hasard").classList.toggle("cache", !BORNE);
 
 // ---- Thèmes (BG fond, PANEL barres, FIELD champs, FG texte, FIELD_FG texte des champs, ACCENT)
 const THEMES = {
@@ -313,7 +340,7 @@ function appliquerTheme(nom) {
 const $ = id => document.getElementById(id);
 const contenu = $("contenu");
 // Attention : le lecteur audio de Kodi porte le numéro 0 (toujours tester « === null »).
-let etat = { joueur: null, enLecture: false, item: null, position: -1, temps: 0, total: 0, volume: 0, muet: false, aleatoire: false, repetition: "off" };
+let etat = { joueur: null, enLecture: false, item: null, position: -1, titres: 0, hasard: false, temps: 0, total: 0, volume: 0, muet: false, aleatoire: false, repetition: "off" };
 let vueCourante = null, pile = [];
 
 async function rpc(methode, params, delai) {
@@ -322,11 +349,11 @@ async function rpc(methode, params, delai) {
   let r;
   try {
     r = await fetch(KODI + "/jsonrpc", {
-      method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+      method: "POST", credentials: IDENTIFIANTS, headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: methode, params: params || {} }), signal: arret.signal
     });
   } catch (e) {
-    throw new Error(arret.signal.aborted ? "Kodi met trop de temps à répondre (" + methode + ")." : e.message);
+    throw new Error(arret.signal.aborted ? NOM + " met trop de temps à répondre (" + methode + ")." : e.message);
   } finally { clearTimeout(minuterie); }
   if (r.status === 401) throw new Error("401");
   if (!r.ok) throw new Error("HTTP " + r.status);
@@ -352,7 +379,7 @@ function erreur(e) {
     contenu.innerHTML = `<div class="message">Identification nécessaire…<br><button class="action" style="margin-top:20px" onclick="location.reload()">Se connecter</button></div>`;
     return;
   }
-  contenu.innerHTML = `<div class="message">Kodi ne répond pas.<br>Vérifiez que raspizik est allumé, puis touchez un onglet pour réessayer.<br><small>${echap(e.message)}</small></div>`;
+  contenu.innerHTML = `<div class="message">${NOM} ne répond pas.<br>${AIDE}, puis touchez un onglet pour réessayer.<br><small>${echap(e.message)}</small></div>`;
 }
 function attente() { contenu.innerHTML = `<div class="message">Chargement…</div>`; }
 // Boutons d arborescence de la barre du haut : ‹ précédent, ↑ dossier parent, ⌂ dossier par défaut, ↻ relire.
@@ -362,7 +389,7 @@ const SOURCES = "__sources__";
 function dossierParent(chemin) {
   if (!chemin) return null;
   const sources = cacheDossiers[SOURCES] || [];
-  if (sources.some(x => x.file === chemin)) return SOURCES;            // racine d une source
+  if (sources.some(x => x.file === chemin)) return BORNE ? null : SOURCES;   // racine d une source (la borne n en a qu une)
   const net = chemin.replace(/\/+$/, "");
   const i = net.lastIndexOf("/");
   const parent = net.slice(0, i + 1);
@@ -388,7 +415,7 @@ function grilleAlbums(albums) {
 }
 
 // ---- Dossiers déjà lus : gardés en mémoire et sur la tablette (retour immédiat, ↻ pour relire).
-const CACHE_CLE = "kodi-dossiers-v1";
+const CACHE_CLE = cleAppareil("kodi-dossiers-v1");
 let cacheDossiers = {};
 try { cacheDossiers = JSON.parse(localStorage.getItem(CACHE_CLE)) || {}; } catch (e) { cacheDossiers = {}; }
 function sauverCache() {
@@ -434,13 +461,13 @@ async function listerKodi(chemin) {
 
 // ---- Index de recherche : noms des sous-dossiers et morceaux de chaque dossier, gardé dans IndexedDB
 // (2 600 dossiers et 27 000 morceaux : trop gros pour localStorage). Rempli en arrière-plan et à chaque dossier lu.
-const INDEX_ETAT_CLE = "kodi-index-etat";      // { racines, complet, date }
+const INDEX_ETAT_CLE = cleAppareil("kodi-index-etat");      // { racines, complet, date }
 const etatIndex = () => { try { return JSON.parse(localStorage.getItem(INDEX_ETAT_CLE)) || {}; } catch (e) { return {}; } };
 let baseIndex = null;
 function ouvrirIndex() {
   if (!baseIndex) baseIndex = new Promise(ok => {
     try {
-      const req = indexedDB.open("kodi-index", 1);
+      const req = indexedDB.open(cleAppareil("kodi-index"), 1);
       req.onupgradeneeded = () => req.result.createObjectStore("dossiers");
       req.onsuccess = () => ok(req.result);
       req.onerror = () => ok(null);
@@ -509,7 +536,7 @@ async function indexerTout(repartir) {
         for (const n of e.d) file.push(c + n + "/");
         indexation.faits++;
       }));
-      if (echecs > 20) throw new Error("Kodi ne répond pas");
+      if (echecs > 20) throw new Error(NOM + " ne répond pas");
       majEtatIndex();
     }
     localStorage.setItem(INDEX_ETAT_CLE, JSON.stringify({ racines, complet: !echecs, date: Date.now() }));
@@ -540,7 +567,7 @@ async function verifierIndex() {
 
 // ---- Images des dossiers (cover.jpg, folder.jpg…), retenues sur la tablette.
 // Un dossier sans image (ex. un artiste) prend celle de son premier sous-dossier (ex. un album).
-const IMAGES_CLE = "kodi-images-dossiers-v1";
+const IMAGES_CLE = cleAppareil("kodi-images-dossiers-v1");
 let imagesDossiers = {};
 try { imagesDossiers = JSON.parse(localStorage.getItem(IMAGES_CLE)) || {}; } catch (e) { imagesDossiers = {}; }
 const enCours = {};
@@ -629,7 +656,7 @@ const lireVignette = url => operationBase("readonly", st => st.get(url));
 const ecrireVignette = (url, blob) => operationBase("readwrite", st => st.put(blob, url));
 const viderVignettes = () => operationBase("readwrite", st => st.clear());
 async function fabriquerVignette(url) {
-  const r = await fetch(url, { credentials: "include" });
+  const r = await fetch(url, { credentials: IDENTIFIANTS });
   if (!r.ok) throw new Error("HTTP " + r.status);
   const image = await createImageBitmap(await r.blob());
   const echelle = Math.min(1, 256 / Math.max(image.width, image.height));
@@ -679,10 +706,15 @@ const affichage = () => localStorage.getItem(AFFICHAGE_CLE) || "vignettes";
 
 let mediathequeVide = false;
 // Dossier ouvert directement par « Musique » (choisi dans les paramètres ⚙).
-const DEFAUT_CLE = "kodi-dossier-defaut";
+const DEFAUT_CLE = cleAppareil("kodi-dossier-defaut");
 const dossierDefaut = () => { try { return JSON.parse(localStorage.getItem(DEFAUT_CLE)); } catch (e) { return null; } };
-function ouvrirMusique() {
+async function ouvrirMusique() {
   const d = dossierDefaut();
+  if (!d && BORNE) {                       // une seule source : ouverte directement
+    const numero = numeroVue, s = await contenuDossier("");
+    if (numero !== numeroVue) return;
+    if (s.length === 1) return vues.dossiers(s[0].file, s[0].label);
+  }
   if (!d) return vues.dossiers();
   pile = [{ fn: () => vues.dossiers(), defilement: 0 }];   // ‹ remonte à la liste des sources
   return vues.dossiers(d.chemin, d.nom);
@@ -728,7 +760,7 @@ async function relireDossier(chemin, bouton) {
   const image = bouton.querySelector(".image");
   if (image) { image.textContent = "📁"; image.classList.remove("trouvee"); await poserImage(image, url); }
   // Sans lecture précédente en mémoire, pas de comparaison possible : simple ✓.
-  const bilan = erreur ? "Kodi ne répond pas" : !compare ? "✓"
+  const bilan = erreur ? NOM + " ne répond pas" : !compare ? "✓"
               : (ajouts || retraits) ? [ajouts && `+${ajouts}`, retraits && `−${retraits}`].filter(Boolean).join(" ") : "✓ inchangé";
   bouton.dataset.bilan = bilan;
   bouton.classList.remove("relecture"); bouton.classList.add("relu");
@@ -861,7 +893,7 @@ const vues = {
     if (!chemin) {
       alphabetDemande = elems.length > 0;
       contenu.innerHTML = entete("Dossiers de musique", false) +
-        (elems.length ? blocDossiers(elems) : `<div class="message">Aucune source de musique dans Kodi.</div>`);
+        (elems.length ? blocDossiers(elems) : `<div class="message">Aucune source de musique.</div>`);
       activerMosaique();
       return;
     }
@@ -888,7 +920,10 @@ const vues = {
       });
       return;
     }
-    contenu.innerHTML = entete(titre || chemin, true, `<button class="action" data-lire-dossier="${echap(chemin)}">▶ Tout lire</button>`) +
+    // Borne, dossier racine : toute la musique serait trop longue à préparer, on propose la lecture au hasard.
+    const racineBorne = BORNE && !dossierParent(chemin);
+    contenu.innerHTML = entete(titre || chemin, true, racineBorne ? `<button class="action" data-cmd="hasard">🎲 Random</button>`
+        : `<button class="action" data-lire-dossier="${echap(chemin)}">▶ Tout lire</button>`) +
       blocDossiers(dossiers) +
       (morceaux.length ? `<div class="liste">` + morceaux.map((m, n) => `<button data-lire-fichier="${n}">
         <span class="num">${n + 1}</span><span class="nom">${echap(sansExtension(m.label))}</span></button>`).join("") + `</div>` : "") +
@@ -1037,7 +1072,7 @@ function majSurbrillance() {
 
 // ---- Navigation
 // Position dans chaque dossier, retenue sur la tablette (y compris après fermeture de la télécommande).
-const POSITIONS_CLE = "kodi-positions-dossiers";
+const POSITIONS_CLE = cleAppareil("kodi-positions-dossiers");
 let positionsDossiers = {};
 try { positionsDossiers = JSON.parse(localStorage.getItem(POSITIONS_CLE)) || {}; } catch (e) { positionsDossiers = {}; }
 let minuteriePositions = null;
@@ -1106,7 +1141,8 @@ async function lire(items, position) {
 async function commande(c) {
   const j = etat.joueur;
   try {
-    if (c === "muet") await rpc("Application.SetMute", { mute: "toggle" });
+    if (c === "hasard") { lancement = Date.now(); await rpc("MusseZik.Hasard"); }
+    else if (c === "muet") await rpc("Application.SetMute", { mute: "toggle" });
     else if (j === null) return;
     else if (c === "pause") await rpc("Player.PlayPause", { playerid: j });
     else if (c === "stop") await rpc("Player.Stop", { playerid: j });
@@ -1185,7 +1221,7 @@ document.addEventListener("click", e => {
     // Premier appui : demande de confirmation sur la ligne elle-même (sans fenêtre), annulée après 5 s.
     const nom = b.querySelector(".nom"), avant = nom.innerHTML;
     b.classList.add("a-confirmer");
-    nom.innerHTML = `Toucher à nouveau pour confirmer<br><small>Les listes seront relues depuis Kodi (environ 30 s pour un grand dossier)</small>`;
+    nom.innerHTML = `Toucher à nouveau pour confirmer<br><small>Les listes seront relues (environ 30 s pour un grand dossier)</small>`;
     setTimeout(() => { if (b.isConnected && b.classList.contains("a-confirmer")) { b.classList.remove("a-confirmer"); nom.innerHTML = avant; } }, 5000);
   }
   else if (d.viderMemoire !== undefined) { b.classList.remove("a-confirmer"); cacheDossiers = {}; sauverCache();
@@ -1410,6 +1446,7 @@ window.addEventListener("resize", majFaders);
 // ---- État du lecteur (toutes les 2 s)
 let derniereCle = null;
 async function actualiser() {
+  let listeAllongee = false;               // lecture au hasard : des titres s ajoutent en cours de morceau
   try {
     const actifs = await rpc("Player.GetActivePlayers");
     const audio = actifs.find(p => p.type === "audio") || actifs[0];
@@ -1418,7 +1455,7 @@ async function actualiser() {
     // Au lancement d un album, Kodi vide sa liste puis redémarre : « aucun lecteur » pendant un instant.
     // On ne l affiche pas (sinon « En cours » s efface puis se reconstruit, flèche comprise).
     if (!audio && Date.now() - lancement < 5000) return;
-    if (!audio) { etat.joueur = null; etat.item = null; etat.enLecture = false; etat.position = -1; etat.temps = etat.total = 0; }
+    if (!audio) { etat.joueur = null; etat.item = null; etat.enLecture = false; etat.position = -1; etat.hasard = false; etat.temps = etat.total = 0; }
     else {
       etat.joueur = audio.playerid;
       const [it, pr] = await Promise.all([
@@ -1429,6 +1466,8 @@ async function actualiser() {
       const cleItem = it.item ? (it.item.file || "") + nomMorceau(it.item) : null;
       if (!etat.item || cleItem !== (etat.item.file || "") + nomMorceau(etat.item)) etat.item = it.item;
       etat.position = pr.position;
+      etat.hasard = !!pr.hasard;             // borne seulement
+      if (BORNE && pr.titres !== etat.titres) { etat.titres = pr.titres; listeAllongee = true; }
     }
     majBas();
     // Morceau changé : pochettes et liste de lecture mises à jour.
@@ -1446,7 +1485,8 @@ async function actualiser() {
         else { dossierContexte = i.file && i.file.includes("/") ? i.file.slice(0, i.file.lastIndexOf("/") + 1) : null; majPochetteGrande(); majListeLecture(); }
         majNav();
       }
-    } else majSurbrillance();
+    } else if (listeAllongee && ongletActif() === "encours") majListeLecture();
+    else majSurbrillance();
   } catch (e) { /* hors ligne : on réessaie au prochain tour */ }
 }
 function majBas() {
@@ -1456,6 +1496,7 @@ function majBas() {
   $("rempli").style.width = (etat.total ? Math.min(100, etat.temps / etat.total * 100) : 0) + "%";
   $("b-pause").textContent = etat.enLecture ? "⏸" : "▶";
   $("b-muet").classList.toggle("coupe", !!etat.muet);
+  $("b-hasard").classList.toggle("allume", etat.hasard);
   if (!reglageVolume) $("volume").value = masterAffiche();
   majFaders();
 }

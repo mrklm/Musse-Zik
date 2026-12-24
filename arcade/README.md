@@ -47,6 +47,12 @@ Au clavier (essais sur PC) : joueur A = Z Q S D, E, X, C, F1 ; joueur B = flèch
 
 Au clavier : flèches, Entrée, Page préc. / Page suiv., T, R (random), Espace, Retour arrière, F1 ; Échap pour quitter.
 
+### Depuis la tablette
+
+Quand le Solo est ouvert, la [télécommande Musse-Zik](../README.md) peut le piloter : choisir « Borne » en haut de l'écran. Les manettes restent actives.
+
+Le Solo répond sur le port 8080 (`telecommande` dans `arcade.json`, 0 pour désactiver), **sans mot de passe** : à réserver au réseau de la maison, ne pas ouvrir ce port sur Internet. Seuls la lecture et le dossier de musique sont accessibles, sans modification possible.
+
 ## Installation
 
 Python 3.7 ou plus, pygame (1.9 ou 2), et `mpv` ou `ffplay` pour le son (`ffprobe` pour la durée).

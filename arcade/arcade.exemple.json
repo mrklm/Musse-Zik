@@ -2,6 +2,7 @@
   "musique": "/chemin/vers/la/musique",
   "plein_ecran": false,
   "manettes": {"A": 0, "B": 1},
+  "telecommande": 8080,
   "boutons": {"choisir": 0, "ouvrir": 3, "remonter": 5, "select": 8, "start": 9,
               "precedent": 1, "suivant": 2, "pause": 4}
 }
