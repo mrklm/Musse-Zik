@@ -20,7 +20,7 @@ import time
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 ICI = os.path.dirname(os.path.abspath(__file__))
 
 # Surface de travail : la résolution de la borne (5:4). Ailleurs, l'image est mise à l'échelle.
@@ -963,7 +963,7 @@ class App:
             else:
                 pygame.draw.rect(self.ecran, COUL["champ"], case)
                 initiale = (cle_tri(e.nom)[:1] or "?").upper()
-                self.texte({"d": initiale, "t": "▶"}.get(e.type, "♪"), 72, COUL["doux"], case.center, "center", True)
+                self.texte({"d": initiale, "t": "▶", "r": "⚄"}.get(e.type, "♪"), 72, COUL["doux"], case.center, "center", True)
             choisi = n == p.sel
             if choisi:
                 pygame.draw.rect(self.ecran, coul, case.inflate(12, 12), 6)
@@ -994,7 +994,8 @@ class App:
                 else:
                     pygame.draw.rect(self.ecran, COUL["champ"], case)
             else:
-                self.texte("▶" if e.type == "t" else "♪", 24, coul if choisi else COUL["doux"], (r.x + 35, r.centery), "center")
+                self.texte({"t": "▶", "r": "⚄"}.get(e.type, "♪"), 24, coul if choisi else COUL["doux"],
+                           (r.x + 35, r.centery), "center")
             marque = ""
             if e.chemin == en_cours:
                 marque = "EN COURS"

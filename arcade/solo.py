@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 # Musse-Zik Solo : lecteur simple pour la borne, sur le modèle de la télécommande de la tablette.
 # Pas de jeu : on lance un album complet (« Tout lire ») ou un titre, et la lecture s'enchaîne.
+# « Random » : des titres tirés au hasard dans toute la musique, sans fin.
 # Lancé par « arcade.py --solo » ; reprend la navigation et le dessin de l'Arcade.
 import json
 import os
+import random
 import shutil
 import socket
 import subprocess
@@ -20,6 +22,8 @@ HAUT_TETE = 64
 HAUT_BARRE = 150
 TAILLE_GRANDE = 460
 MAX_TITRES = 3000
+HASARD_AVANCE = 5               # titres au hasard gardés prêts après celui en cours
+HASARD_ESSAIS = 60
 
 
 # ---------------------------------------------------------------- Lecture (un seul mpv, qui enchaîne la liste)
@@ -123,16 +127,28 @@ class LecteurMpv:
             self.liste = list(liste)
             self.index = {c: i for i, c in enumerate(self.liste)}
             # Le reste de la liste, à partir du titre choisi, passe par un fichier .m3u8.
-            ancien = os.path.join(self.dossier, "%d.m3u8" % (self.numero - 1))
-            if os.path.exists(ancien):
-                os.remove(ancien)
-            fichier = os.path.join(self.dossier, "%d.m3u8" % self.numero)
-            self.numero += 1
-            with open(fichier, "w", encoding="utf-8", errors="surrogateescape") as f:
-                f.write("#EXTM3U\n" + "\n".join(self.liste[n:]) + "\n")
-            self.commander("loadlist", fichier, "replace")
+            self._envoyer(self.liste[n:], "replace")
             self.commander("set_property", "pause", False)
         return True
+
+    def ajouter(self, chemin, valable):
+        """Ajoute un titre à la fin de la liste, si « valable() » (la lecture n'a pas changé entre-temps)."""
+        with self.verrou:
+            if self.pret.is_set() and valable() and chemin not in self.index:
+                self.index[chemin] = len(self.liste)
+                self.liste.append(chemin)
+                self._envoyer([chemin], "append")
+
+    def _envoyer(self, titres, mode):
+        # Les derniers fichiers sont gardés : mpv n'a peut-être pas encore lu le précédent.
+        ancien = os.path.join(self.dossier, "%d.m3u8" % (self.numero - 10))
+        if os.path.exists(ancien):
+            os.remove(ancien)
+        fichier = os.path.join(self.dossier, "%d.m3u8" % self.numero)
+        self.numero += 1
+        with open(fichier, "w", encoding="utf-8", errors="surrogateescape") as f:
+            f.write("#EXTM3U\n" + "\n".join(titres) + "\n")
+        self.commander("loadlist", fichier, mode)
 
     def aller(self, n):
         if 0 <= n < len(self.liste):
@@ -201,6 +217,8 @@ class PanneauSolo(Panneau):
         entrees = super().entrees_de(chemin, l)
         if entrees and chemin != self.app.biblio.racine:
             entrees.insert(0, Entree("t", "Tout lire", chemin))
+        elif entrees:
+            entrees.insert(0, Entree("r", "Random", chemin))
         return entrees
 
     def choisir(self):
@@ -211,6 +229,8 @@ class PanneauSolo(Panneau):
             self.ouvrir()
         elif e.type == "t":
             self.app.tout_lire(e.chemin)
+        elif e.type == "r":
+            self.app.au_hasard()
         else:
             titres = [x.chemin for x in self.entrees if x.type == "m"]
             self.app.lire(titres, titres.index(e.chemin))
@@ -218,7 +238,9 @@ class PanneauSolo(Panneau):
     def tout_lire(self):
         """Bouton « Tout lire » : le dossier sélectionné dans la mosaïque, ou l'album ouvert."""
         e = self.courante()
-        if e:
+        if e and e.type == "r":
+            self.app.au_hasard()
+        elif e:
             self.app.tout_lire(e.chemin if self.mode == "grille" else self.chemin)
 
 
@@ -234,8 +256,14 @@ class ListeLecture(Panneau):
         if self.source is not liste:
             self.source = liste
             self.entrees = [Entree("m", os.path.basename(c), c) for c in liste]
+        self.completer()
         if position is not None:
             self.sel = position
+
+    def completer(self):
+        """Titres ajoutés depuis (lecture au hasard) : la sélection ne bouge pas."""
+        if self.source is not None:
+            self.entrees += [Entree("m", os.path.basename(c), c) for c in self.source[len(self.entrees):]]
 
     def deplacer(self, dx, dy):
         if dy and self.entrees:
@@ -258,10 +286,10 @@ class EnCours:
 class Solo(App):
     sous_titre = "SOLO"
     aide_titre = "Start : En cours / Musique  ·  Start + Select : quitter"
-    aide_clavier = ("Clavier — flèches, Entrée choisir, T tout lire, Espace pause, Page préc. / suiv. : titre, "
+    aide_clavier = ("Clavier — flèches, Entrée choisir, T tout lire, R random, Espace pause, Page préc. / suiv. : titre, "
                     "Retour arrière : retour, F1 : En cours · Échap : quitter")
     touches = {"A": {"up": "haut", "down": "bas", "left": "gauche", "right": "droite", "return": "choisir",
-                     "t": "ouvrir", "backspace": "remonter", "space": "pause", "page up": "precedent",
+                     "t": "ouvrir", "r": "hasard", "backspace": "remonter", "space": "pause", "page up": "precedent",
                      "page down": "suivant", "f1": "start", "end": "select"}}
     libelles = {"choisir": "Choisir", "ouvrir": "Tout lire", "remonter": "Retour", "precedent": "Préc.",
                 "suivant": "Suivant", "pause": "Pause"}
@@ -277,6 +305,11 @@ class Solo(App):
         self.actifs = ["A"]
         self.demande = 0
         self.prochain_temps = 0.0
+        self.hasard = None              # numéro de la demande « Random » en cours de lecture
+        self.hasard_joue = False
+        self.hasard_limite = 0.0
+        self.tirage = False             # un tirage est en préparation
+        self.prochain_tirage = 0.0
         if self.musique_ok:
             self.musique.aller(self.biblio.racine)
 
@@ -316,6 +349,78 @@ class Solo(App):
             self._lancer(titres, 0, demande)
         threading.Thread(target=travail, daemon=True).start()
 
+    # ---------------------------------------------------------------- Lecture au hasard, sans fin
+    def tirer(self, exclus, demande):
+        """Descend au hasard dans les dossiers jusqu'à un titre : inutile de parcourir toute la musique."""
+        for _ in range(HASARD_ESSAIS):
+            d = self.biblio.racine
+            while demande == self.demande:
+                try:
+                    l = self.biblio.lister(d)
+                except OSError:
+                    break
+                n = random.randrange(len(l["d"]) + bool(l["m"])) if l["d"] or l["m"] else None
+                if n is None:
+                    break
+                if n < len(l["d"]):
+                    d = os.path.join(d, l["d"][n])
+                    continue
+                chemin = os.path.join(d, random.choice(l["m"]))
+                if chemin not in exclus:
+                    return chemin
+                break
+        return None
+
+    def au_hasard(self):
+        self.demande += 1
+        demande = self.demande
+        self.tirage = True
+        self.annoncer("Lecture au hasard", COUL["A"])
+
+        def travail():
+            try:
+                titre = self.tirer((), demande)
+                if demande != self.demande:
+                    return
+                if not titre:
+                    self.annoncer("Aucun titre trouvé", COUL["alerte"])
+                elif not self.lecteur.lire([titre]):
+                    self.annoncer("Lecture impossible : mpv est nécessaire", COUL["alerte"])
+                else:
+                    self.hasard_joue = False
+                    self.hasard_limite = time.monotonic() + 15
+                    self.hasard = demande
+            finally:
+                if demande == self.demande:
+                    self.tirage = False
+        threading.Thread(target=travail, daemon=True).start()
+
+    def completer_hasard(self, demande):
+        self.tirage = True
+
+        def travail():
+            try:
+                titre = self.tirer(self.lecteur.index, demande)
+                if titre:
+                    self.lecteur.ajouter(titre, lambda: demande == self.demande)
+                else:
+                    self.prochain_tirage = time.monotonic() + 5     # petite bibliothèque : tout est déjà passé
+            finally:
+                if demande == self.demande:
+                    self.tirage = False
+        threading.Thread(target=travail, daemon=True).start()
+
+    def suivre_hasard(self, maintenant):
+        if self.hasard != self.demande or self.tirage:
+            return
+        n = self.lecteur.position
+        if n is not None:
+            self.hasard_joue = True
+            if len(self.lecteur.liste) - n - 1 < HASARD_AVANCE and maintenant >= self.prochain_tirage:
+                self.completer_hasard(self.demande)
+        elif not self.lecteur.actif and (self.hasard_joue or maintenant > self.hasard_limite):
+            self.au_hasard()                # liste épuisée ou titre illisible : on repart
+
     # ---------------------------------------------------------------- Commandes
     def action(self, joueur, action):
         tenus = self.boutons_tenus[joueur]
@@ -340,6 +445,8 @@ class Solo(App):
         elif action == "ouvrir":
             if p is self.musique:
                 p.tout_lire()
+        elif action == "hasard":
+            self.au_hasard()
         elif action == "remonter":
             if p is self.file:
                 self.changer_vue()
@@ -374,6 +481,8 @@ class Solo(App):
         elif self.en_cours is None or self.en_cours.chemin != chemin or self.file.source is not self.lecteur.liste:
             self.en_cours = EnCours(chemin)
             self.file.suivre(self.lecteur.liste, n)
+        self.file.completer()
+        self.suivre_hasard(maintenant)
         if self.flash and maintenant > self.flash[2]:
             self.flash = None
 
@@ -437,7 +546,8 @@ class Solo(App):
 
     def dessiner_en_cours(self, zone):
         n = len(self.file.entrees)
-        self.tete("En cours" + (" (%d titre%s)" % (n, "s" if n > 1 else "") if self.en_cours else ""),
+        detail = "  ·  au hasard" if self.hasard == self.demande else " (%d titre%s)" % (n, "s" if n > 1 else "")
+        self.tete("En cours" + (detail if self.en_cours else ""),
                   "Start : Musique")
         if not self.en_cours:
             self.texte("Rien en lecture", 36, COUL["texte"], (zone.centerx, zone.centery - 190), "center", True)
@@ -452,7 +562,7 @@ class Solo(App):
         pygame.draw.rect(self.ecran, COUL["panneau"], (0, haut, L, HAUT_BARRE))
         m = self.en_cours
         if not m:
-            self.texte("Rien en lecture : choisissez un album, puis « Tout lire »", 26, COUL["doux"],
+            self.texte("Rien en lecture : choisissez un album, puis « Tout lire », ou « Random »", 26, COUL["doux"],
                        (L // 2, haut + HAUT_BARRE // 2), "center")
             return
         case = pygame.Rect(16, haut + 14, 122, 122)
@@ -465,6 +575,8 @@ class Solo(App):
         x, lec = case.right + 22, self.lecteur
         self.texte(m.titre, 32, COUL["texte"], (x, haut + 14), gras=True, largeur=L - x - 330)
         rang = "" if lec.position is None else "  ·  titre %d sur %d" % (lec.position + 1, len(lec.liste))
+        if self.hasard == self.demande:
+            rang = "  ·  au hasard"
         self.texte(m.dossier + rang, 21, COUL["doux"], (x, haut + 60), largeur=L - x - 330)
         temps = duree_texte(lec.temps) + (" / " + duree_texte(lec.duree) if lec.duree else "")
         self.texte(temps, 32, COUL["texte"], (L - 24, haut + 14), "topright", True)

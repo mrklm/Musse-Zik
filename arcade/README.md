@@ -30,6 +30,7 @@ Au clavier (essais sur PC) : joueur A = Z Q S D, E, X, C, F1 ; joueur B = flèch
 `./lancer.sh --solo` : un simple lecteur, sans jeu ni décompte, sur le modèle de la télécommande de la tablette. Il nécessite `mpv`. Les deux manettes le commandent.
 
 - **▶ Tout lire**, en tête de chaque dossier, lance l'album (ou tous les albums d'un artiste).
+- **⚄ Random**, en tête de la musique, lit sans fin des titres tirés au hasard ; choisir un album ou un titre y met fin.
 - Un titre choisi lance l'album à partir de ce titre.
 - La lecture continue pendant que vous parcourez la musique ; Start affiche « En cours » (grande pochette et liste de lecture), puis ramène à la musique.
 
@@ -44,7 +45,7 @@ Au clavier (essais sur PC) : joueur A = Z Q S D, E, X, C, F1 ; joueur B = flèch
 | Start | En cours / Musique |
 | Start + Select | quitter |
 
-Au clavier : flèches, Entrée, Page préc. / Page suiv., T, Espace, Retour arrière, F1 ; Échap pour quitter.
+Au clavier : flèches, Entrée, Page préc. / Page suiv., T, R (random), Espace, Retour arrière, F1 ; Échap pour quitter.
 
 ## Installation
 

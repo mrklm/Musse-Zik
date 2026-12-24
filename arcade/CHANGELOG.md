@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.0] – 2026-12-24
+
+### Ajouté
+
+- Solo : « Random », en tête de la musique (touche R au clavier), lit sans fin des titres tirés au hasard dans toute la musique.
+
 ## [0.5.0] – 2026-12-23
 
 ### Ajouté
