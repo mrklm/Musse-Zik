@@ -12,7 +12,7 @@ L'écran est coupé verticalement : la **piste A** (joueur A, manette 1) à gauc
 4. **GAME OVER d'un joueur** (à deux) : si le joueur qui devait préparer le suivant ne l'a pas fait à temps, c'est le silence et GAME OVER pour lui seul. L'autre continue seul : il relance la musique et met un morceau en attente. Le joueur éliminé revient avec Start : le morceau en attente est annulé et c'est à lui de préparer le suivant ; le relais reprend.
 5. **GAME OVER général** : quand le dernier joueur en jeu laisse passer le silence, la partie est perdue. L'écran affiche le nombre de morceaux enchaînés ; Start relance une partie.
 
-Start + Select (ou Échap au clavier) : quitter.
+Start + bouton latéral (ou Échap au clavier) : quitter.
 
 ## Commandes
 
@@ -43,9 +43,10 @@ Au clavier (essais sur PC) : joueur A = Z Q S D, E, X, C, F1 ; joueur B = flèch
 | Bouton bas milieu | pause |
 | Bouton bas droite | retour |
 | Start | En cours / Musique |
-| Start + Select | quitter |
+| Bouton latéral + joystick haut / bas | son |
+| Start + bouton latéral | quitter |
 
-Au clavier : flèches, Entrée, Page préc. / Page suiv., T, R (random), Espace, Retour arrière, F1 ; Échap pour quitter.
+Au clavier : flèches, Entrée, Page préc. / Page suiv., T, R (random), Espace, Retour arrière, F1, Fin + haut / bas (son) ; Échap pour quitter.
 
 ### Depuis la tablette
 

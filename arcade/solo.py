@@ -25,6 +25,7 @@ TAILLE_GRANDE = 460
 MAX_TITRES = 3000
 HASARD_AVANCE = 5               # titres au hasard gardés prêts après celui en cours
 HASARD_ESSAIS = 60
+PAS_VOLUME = 5
 
 
 # ---------------------------------------------------------------- Lecture (un seul mpv, qui enchaîne la liste)
@@ -297,9 +298,9 @@ class EnCours:
 # ---------------------------------------------------------------- Application
 class Solo(App):
     sous_titre = "SOLO"
-    aide_titre = "Start : En cours / Musique  ·  Start + Select : quitter"
+    aide_titre = "Start : En cours / Musique  ·  Start + bouton latéral : quitter"
     aide_clavier = ("Clavier — flèches, Entrée choisir, T tout lire, R random, Espace pause, Page préc. / suiv. : titre, "
-                    "Retour arrière : retour, F1 : En cours · Échap : quitter")
+                    "Retour arrière : retour, F1 : En cours, Fin + ↑↓ : son · Échap : quitter")
     touches = {"A": {"up": "haut", "down": "bas", "left": "gauche", "right": "droite", "return": "choisir",
                      "t": "ouvrir", "r": "hasard", "backspace": "remonter", "space": "pause", "page up": "precedent",
                      "page down": "suivant", "f1": "start", "end": "select"}}
@@ -323,6 +324,8 @@ class Solo(App):
         self.tirage = False             # un tirage est en préparation
         self.prochain_tirage = 0.0
         port = config.get("telecommande")
+        self.capuchons = {}             # bouton du curseur de volume, par hauteur
+        self.volume_visible = 0.0       # heure de fin du grand affichage du volume
         self.serveur = telecommande.demarrer(self, port) if port else None
         if self.musique_ok:
             self.musique.aller(self.biblio.racine)
@@ -464,8 +467,10 @@ class Solo(App):
             return
         p = self.panneaux["A"]
         if action in DIRECTIONS:
-            p.deplacer(*DIRECTIONS[action])
-            self.tenu[joueur] = [action, time.monotonic() + arcade.REPETITION_DELAI]
+            # Bouton latéral (« select ») tenu : haut et bas règlent le son, sans déplacer la sélection.
+            son = "select" in tenus
+            self.diriger(action, son)
+            self.tenu[joueur] = [action, time.monotonic() + arcade.REPETITION_DELAI, son]
         elif action == "choisir":
             p.choisir()
         elif action == "ouvrir":
@@ -485,6 +490,18 @@ class Solo(App):
         elif action == "precedent":
             self.lecteur.precedent()
 
+    def diriger(self, action, son):
+        if not son:
+            self.panneaux["A"].deplacer(*DIRECTIONS[action])
+        elif action in ("haut", "bas"):
+            v = self.lecteur.volume // PAS_VOLUME * PAS_VOLUME
+            if action == "haut":
+                v += PAS_VOLUME
+            elif v == self.lecteur.volume:
+                v -= PAS_VOLUME
+            self.lecteur.regler_son(volume=max(0, min(100, v)), muet=False)
+            self.volume_visible = time.monotonic() + 1.5
+
     def changer_vue(self):
         self.tenu.clear()
         self.panneaux["A"] = self.musique if self.panneaux["A"] is self.file else self.file
@@ -494,7 +511,7 @@ class Solo(App):
         maintenant = time.monotonic()
         for t in list(self.tenu.values()):
             if maintenant >= t[1]:
-                self.panneaux["A"].deplacer(*DIRECTIONS[t[0]])
+                self.diriger(t[0], t[2])
                 t[1] = maintenant + arcade.REPETITION_PAS
         if maintenant >= self.prochain_temps:
             self.prochain_temps = maintenant + 0.25
@@ -524,7 +541,9 @@ class Solo(App):
             else:
                 self.dessiner_musique(zone)
             self.dessiner_barre()
-            if self.flash:
+            if time.monotonic() < self.volume_visible:
+                self.dessiner_grand_volume()
+            elif self.flash:
                 texte, coul, _ = self.flash
                 img = self.rendu(texte, 26, COUL["fond"], True, L - 200)
                 r = img.get_rect(center=(L // 2, self.bas - HAUT_BARRE - 40))
@@ -536,8 +555,67 @@ class Solo(App):
 
     def tete(self, titre, aide):
         pygame.draw.rect(self.ecran, COUL["panneau"], (0, 0, L, HAUT_TETE - 6))
-        self.texte(titre, 30, COUL["texte"], (24, 10), gras=True, largeur=L - 400)
+        self.texte(titre, 30, COUL["texte"], (24, 10), gras=True, largeur=L - 700)
         self.texte(aide, 20, COUL["doux"], (L - 24, 17), "topright")
+        self.texte("Latéral + ↕ : son", 16, COUL["doux"], (L - 445, 20), "topright")
+        self.curseur_volume(pygame.Rect(L - 425, 24, 130, 10), 42, 20)
+
+    def capuchon(self, haut):
+        """Bouton de fader de la télécommande : dégradé gris, trait blanc au milieu (28 × 52, à l'échelle)."""
+        img = self.capuchons.get(haut)
+        if img is None:
+            k = 4                           # dessiné en grand puis réduit : bords lissés
+            l, h, r = 28 * k, 52 * k, 5 * k
+            grand = pygame.Surface((l, h), pygame.SRCALPHA)
+            paliers = ((0.0, 0x8a), (0.45, 0x4a), (0.55, 0x3a), (1.0, 0x6a))
+            for y in range(h):
+                t = y / (h - 1)
+                for (t0, g0), (t1, g1) in zip(paliers, paliers[1:]):
+                    if t <= t1:
+                        g = int(g0 + (g1 - g0) * (t - t0) / (t1 - t0))
+                        break
+                pygame.draw.line(grand, (g, g, g, 255), (0, y), (l, y))
+            pygame.draw.rect(grand, (255, 255, 255, 255), (12 * k + k // 2, 0, 3 * k, h))
+            # Bord gris clair et coins arrondis
+            for retrait, coul in ((0, (0x77, 0x77, 0x77, 255)), (k, None)):
+                forme = pygame.Surface((l, h), pygame.SRCALPHA)
+                a, b, c = retrait, l - retrait, h - retrait
+                blanc = (255, 255, 255, 255)
+                pygame.draw.rect(forme, blanc, (r, a, l - 2 * r, c - a))
+                pygame.draw.rect(forme, blanc, (a, r, b - a, h - 2 * r))
+                for x in (r, l - r):
+                    for y in (r, h - r):
+                        pygame.draw.circle(forme, blanc, (x, y), r - retrait)
+                if coul:
+                    fond = forme
+                    fond.fill(coul, None, pygame.BLEND_RGBA_MULT)
+                else:
+                    grand.blit(forme, (0, 0), None, pygame.BLEND_RGBA_MULT)
+                    fond.blit(grand, (0, 0))
+            img = self.capuchons[haut] = pygame.transform.smoothscale(fond, (haut * 28 // 52, haut)).convert_alpha()
+        return img
+
+    def curseur_volume(self, rail, haut, corps):
+        """Niveau du son, suivi de sa valeur ; gris quand le son est coupé depuis la tablette."""
+        lec = self.lecteur
+        v, coul = lec.volume, COUL["doux"] if lec.muet else COUL["A"]
+        bouton = self.capuchon(haut)
+        demi = bouton.get_width() // 2
+        x = rail.x + demi + int((rail.width - 2 * demi) * v / 100)      # le bouton ne dépasse pas du rail
+        pygame.draw.rect(self.ecran, (0x33, 0x33, 0x33), rail.inflate(2, 2))
+        pygame.draw.rect(self.ecran, (5, 5, 5), rail)
+        pygame.draw.rect(self.ecran, coul, (rail.x, rail.y, x - rail.x, rail.height))
+        self.ecran.blit(bouton, bouton.get_rect(center=(x, rail.centery)))
+        self.texte("Muet" if lec.muet else str(v), corps, COUL["texte"], (rail.right + 16, rail.centery),
+                   "midleft", True)
+
+    def dessiner_grand_volume(self):
+        cadre = pygame.Rect(0, 0, 700, 110)
+        cadre.center = (L // 2, self.bas - HAUT_BARRE - 85)
+        pygame.draw.rect(self.ecran, COUL["panneau"], cadre)
+        pygame.draw.rect(self.ecran, COUL["A"], cadre, 3)
+        self.texte("SON", 34, COUL["texte"], (cadre.x + 28, cadre.centery), "midleft", True)
+        self.curseur_volume(pygame.Rect(cadre.x + 140, cadre.centery - 10, 400, 16), 84, 40)
 
     def grande_pochette(self, dossier, zone):
         case = pygame.Rect(0, 0, TAILLE_GRANDE, TAILLE_GRANDE)

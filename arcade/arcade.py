@@ -20,7 +20,7 @@ import time
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
-VERSION = "0.8.0"
+VERSION = "0.9.1"
 ICI = os.path.dirname(os.path.abspath(__file__))
 
 # Surface de travail : la résolution de la borne (5:4). Ailleurs, l'image est mise à l'échelle.
@@ -403,7 +403,7 @@ AIDE_CLAVIER = ("Clavier — A : Z Q S D, E choisir, X ouvrir, C remonter, F1 st
 
 class App:
     sous_titre = "ARCADE"
-    aide_titre = "1 ou 2 joueurs  ·  Start + Select : quitter"
+    aide_titre = "1 ou 2 joueurs  ·  Start + bouton latéral : quitter"
     aide_clavier = AIDE_CLAVIER
     touches = TOUCHES
     libelles = LIBELLES
@@ -835,7 +835,7 @@ class App:
         self.dessiner_pupitre("A", (L // 2, 660))
         if t > 1.5 and self.clignote():
             self.texte("PUSH START", 62, COUL["texte"], (L // 2, 840), "center", True)
-        self.texte("Start + Select : quitter", 22, COUL["doux"], (L // 2, 960), "center")
+        self.texte("Start + bouton latéral : quitter", 22, COUL["doux"], (L // 2, 960), "center")
 
     def pochette(self, m, taille):
         """Pochette du dossier d'un morceau, agrandie pour le bandeau (None tant qu'elle n'est pas prête)."""

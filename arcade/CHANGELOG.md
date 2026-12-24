@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.9.1] – 2026-12-24
+
+### Modifié
+
+- Solo : curseur du son avec le même bouton de fader que la télécommande.
+
+## [0.9.0] – 2026-12-24
+
+### Ajouté
+
+- Solo : réglage du son avec bouton latéral + joystick haut / bas. Le niveau est toujours affiché en haut, et le curseur de la tablette suit.
+
+### Modifié
+
+- Textes à l'écran : « bouton latéral » au lieu de « Select ».
+
 ## [0.8.0] – 2026-12-24
 
 ### Ajouté
