@@ -89,6 +89,7 @@ Calcul (LED rouge, environ 2 V) : (5 − 2) / 330 = 9 mA par LED. Le tout fait e
 - [x] LED du bas à gauche : bien sur la broche **2** (le plan indiquait la 1), vérifié sur la borne le 25/12/2026.
 - [x] Résistances de 330 Ω sur les 14 LED rouges (posées le 24/12/2026, essai réussi le 25/12/2026).
 - [x] Alimentation 10 V : un module LM2596 à 8,0 V pour le jack, un autre à 5,0 V pour les bandeaux (en place et réglés, 25/12/2026). Tous les − ensemble, jamais les +.
+- [x] Échauffement vérifié le 25/12/2026 : après 20 min en mode 4 (le plus gourmand), les deux modules sont froids au toucher.
 - `COURANT_MAX` : 1500 mA pour les bandeaux.
 - La Mega contenait un programme d'horloge de 2017, copié dans `sauvegarde-mega/`.
 - `leds-borne.ino` et `leds.py` utilisent d'autres ordres USB : le pilotage par Musse-Zik n'est pas repris ici.
