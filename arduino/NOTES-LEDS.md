@@ -84,7 +84,7 @@ Calcul (LED rouge, environ 2 V) : (5 − 2) / 330 = 9 mA par LED. Le tout fait e
 - Bandeaux : données sur **22** et **23**, avec 330 Ω en série (posées le 24/12/2026). Poussoir : entre **24** et GND.
 - Côté gauche, de haut en bas : 6, 4, 2. Côté droit : 7, 5, 3. Façade, de gauche à droite : 9, 11, 13, 12, 10, 8.
 - Masque de Ganesh, corrigé après essai : œil droit sur A14 ou A11, œil gauche sur A13, 3e œil (LED autonome) sur A12. Vérifié sur la borne en mode éteint.
-- [ ] LED du bas à gauche : le plan indique la broche 1, le programme utilise la **2**. À vérifier.
+- [x] LED du bas à gauche : bien sur la broche **2** (le plan indiquait la 1), vérifié sur la borne le 25/12/2026.
 - [x] Résistances de 330 Ω sur les 14 LED rouges (posées le 24/12/2026, essai réussi le 25/12/2026).
 - [ ] Alimentation 10 V : un module LM2596 à 8,0 V pour le jack, un autre à 5,0 V pour les bandeaux. Tous les − ensemble, jamais les +.
 - `COURANT_MAX` : 1500 mA pour les bandeaux.
