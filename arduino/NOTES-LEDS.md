@@ -67,6 +67,8 @@ Calcul (LED rouge, environ 2 V) : (5 − 2) / 330 = 9 mA par LED. Le tout fait e
 
 ## 5. Bandeaux arrière (Uno)
 
+> Ancien montage, remplacé par la partie 6 (Mega seule, alimentation 10 V et deux modules LM2596).
+
 - Programme : `bandeaux-arriere/bandeaux-arriere.ino` (bibliothèque Adafruit NeoPixel).
 - Bandeau 1 : broche 6. Bandeau 2 : broche 7. Poussoir : entre broche **2** et GND, sans résistance.
 - Modes : 1 éteint, 2 vagues rouges, 3 rouges + éclat blanc, 4 rouges et blanches, 5 mandala indien (jaune, orange, rouge, violet).
@@ -86,7 +88,7 @@ Calcul (LED rouge, environ 2 V) : (5 − 2) / 330 = 9 mA par LED. Le tout fait e
 - Masque de Ganesh, corrigé après essai : œil droit sur A14 ou A11, œil gauche sur A13, 3e œil (LED autonome) sur A12. Vérifié sur la borne en mode éteint.
 - [x] LED du bas à gauche : bien sur la broche **2** (le plan indiquait la 1), vérifié sur la borne le 25/12/2026.
 - [x] Résistances de 330 Ω sur les 14 LED rouges (posées le 24/12/2026, essai réussi le 25/12/2026).
-- [ ] Alimentation 10 V : un module LM2596 à 8,0 V pour le jack, un autre à 5,0 V pour les bandeaux. Tous les − ensemble, jamais les +.
+- [x] Alimentation 10 V : un module LM2596 à 8,0 V pour le jack, un autre à 5,0 V pour les bandeaux (en place et réglés, 25/12/2026). Tous les − ensemble, jamais les +.
 - `COURANT_MAX` : 1500 mA pour les bandeaux.
 - La Mega contenait un programme d'horloge de 2017, copié dans `sauvegarde-mega/`.
 - `leds-borne.ino` et `leds.py` utilisent d'autres ordres USB : le pilotage par Musse-Zik n'est pas repris ici.
