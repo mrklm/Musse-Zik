@@ -1,6 +1,6 @@
 # LED de la borne d'arcade
 
-> Notes de travail, dans l'ordre où elles ont été prises. La partie 6 décrit l'installation actuelle ; les parties 1 à 5 sont antérieures. Seul `borne-complete.ino` est dans ce dépôt, pas les autres programmes cités.
+> Notes de travail, dans l'ordre où elles ont été prises. Les parties 6 et 7 décrivent l'installation actuelle ; les parties 1 à 5 sont antérieures. Seul `borne-complete.ino` est dans ce dépôt, pas les autres programmes cités.
 
 État au 25/12/2026 : **résistances de 330 Ω posées le 24/12/2026** sur toutes les LED et sur les fils de données des 2 bandeaux.
 
@@ -93,3 +93,16 @@ Calcul (LED rouge, environ 2 V) : (5 − 2) / 330 = 9 mA par LED. Le tout fait e
 - `COURANT_MAX` : 1500 mA pour les bandeaux.
 - La Mega contenait un programme d'horloge de 2017, copié dans `sauvegarde-mega/`.
 - `leds-borne.ino` et `leds.py` utilisent d'autres ordres USB : le pilotage par Musse-Zik n'est pas repris ici.
+
+## 7. Vitrine sous l'écran et 14 modes (25/12/2026)
+
+> Programme envoyé sur la Mega le 25/12/2026 : envoi vérifié, les 14 modes tiennent 50 images par seconde. Essayé sur la borne le même jour : tout fonctionne.
+
+- 2 bandeaux WS2812B de 16 LED de plus, dans la vitrine des consoles : étage du bas sur **26** (première LED à droite), étage du haut sur **27** (première LED à gauche).
+- [x] Sens des deux étages, vu de face : vérifié sur la borne le 25/12/2026 avec `P 3` (bas) et `P 4` (haut) ; la première LED est verte, la dernière rouge.
+- [x] 330 Ω sur les deux nouveaux fils de données : contrôlé au multimètre.
+- Modes 1 à 4 inchangés, étendus à la vitrine. Nouveaux : 5 vitrine blanc chaud, 6 arc-en-ciel, 7 océan, 8 aurore, 9 feu, 10 néon, 11 pluie verte, 12 balayage, 13 Pac-Man, 14 fête. Éteint devient le mode **15**.
+- Poussoir : appui court = mode suivant, appui long (1 s) = éteindre ou rallumer.
+- `COURANT_MAX` reste à 1500 mA pour les 4 bandeaux. Les plus gourmands : modes 6 et 10 (environ 1,5 A en continu, d'après la simulation).
+- [ ] Échauffement du module 5 V à revérifier : 20 min en mode 6.
+- Pour programmer : jack 8 V débranché, 5 V des bandeaux allumé, puis USB. La masse doit relier la Mega aux bandeaux sans passer par le jack.
