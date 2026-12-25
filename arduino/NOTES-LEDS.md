@@ -2,7 +2,7 @@
 
 > Notes de travail, dans l'ordre où elles ont été prises. La partie 6 décrit l'installation actuelle ; les parties 1 à 5 sont antérieures. Seul `borne-complete.ino` est dans ce dépôt, pas les autres programmes cités.
 
-État au 23/12/2026 : **en attente de l'ajout des résistances**.
+État au 25/12/2026 : **résistances de 330 Ω posées le 24/12/2026** sur toutes les LED et sur les fils de données des 2 bandeaux.
 
 ## Existant
 
@@ -81,11 +81,11 @@ Calcul (LED rouge, environ 2 V) : (5 − 2) / 330 = 9 mA par LED. Le tout fait e
 
 - Programme : `borne-complete/borne-complete.ino` (bibliothèque Adafruit NeoPixel). Essayé sur la borne le 24/12/2026 : tout fonctionne. Il remplacera l'Uno.
 - Modes : 1 vagues rouges, 2 rouges + éclat blanc, 3 rouges et blanches, 4 mandala, 5 éteint (le 3e œil reste allumé). L'allumage reprend le dernier mode animé.
-- Bandeaux : données sur **22** et **23**, avec 330 à 470 Ω en série. Poussoir : entre **24** et GND.
+- Bandeaux : données sur **22** et **23**, avec 330 Ω en série (posées le 24/12/2026). Poussoir : entre **24** et GND.
 - Côté gauche, de haut en bas : 6, 4, 2. Côté droit : 7, 5, 3. Façade, de gauche à droite : 9, 11, 13, 12, 10, 8.
 - Masque de Ganesh, corrigé après essai : œil droit sur A14 ou A11, œil gauche sur A13, 3e œil (LED autonome) sur A12. Vérifié sur la borne en mode éteint.
 - [ ] LED du bas à gauche : le plan indique la broche 1, le programme utilise la **2**. À vérifier.
-- [ ] Résistances de 330 Ω sur les 14 LED rouges.
+- [x] Résistances de 330 Ω sur les 14 LED rouges (posées le 24/12/2026).
 - [ ] Alimentation 10 V : un module LM2596 à 8,0 V pour le jack, un autre à 5,0 V pour les bandeaux. Tous les − ensemble, jamais les +.
 - `COURANT_MAX` : 1500 mA pour les bandeaux.
 - La Mega contenait un programme d'horloge de 2017, copié dans `sauvegarde-mega/`.
