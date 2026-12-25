@@ -64,6 +64,11 @@ Il commande deux bandeaux de 16 LED WS2812B, 12 LED rouges et le masque de Ganes
 | LED rouges, façade de gauche à droite | 9, 11, 13, 12, 10, 8 |
 | Masque : 3e œil, œil gauche, œil droit | A12, A13, A14 (ou A11) |
 
+Autres fichiers :
+
+- [`arduino/NOTES-LEDS.md`](arduino/NOTES-LEDS.md) : notes de câblage et points restant à faire.
+- [`arduino/sauvegarde-mega/`](arduino/sauvegarde-mega/) : contenu de la carte avant remplacement (un programme d'horloge de 2017), relu sur la Mega. `mega-actuel.hex` est le programme, `mega-eeprom.hex` la mémoire EEPROM, vide.
+
 Points à respecter :
 
 - Bandeaux alimentés en **5 V**, jamais directement par une tension plus élevée. Le programme limite leur courant à 1500 mA.

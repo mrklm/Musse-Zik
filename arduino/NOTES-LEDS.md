@@ -1,0 +1,92 @@
+# LED de la borne d'arcade
+
+> Notes de travail, dans l'ordre où elles ont été prises. La partie 6 décrit l'installation actuelle ; les parties 1 à 5 sont antérieures. Seul `borne-complete.ino` est dans ce dépôt, pas les autres programmes cités.
+
+État au 23/12/2026 : **en attente de l'ajout des résistances**.
+
+## Existant
+
+- Arduino Mega 2560, LED câblées en direct sur les broches, **sans résistance**.
+- 12 LED rouges : broches 2 à 13 (PWM, luminosité réglable).
+- 1 LED multicolore : broches 65, 66, 67 (marquées A11, A12, A13), allumé ou éteint seulement. Couleur de chaque broche : à relever.
+- Programme d'origine : `15 leds aleatoir.ino` (à garder).
+- Nouveau programme : `leds-borne.ino`, piloté en USB par le Raspberry. Il compile, mais n'a pas été essayé sur le Mega.
+
+## 1. Ajouter les résistances (avant tout le reste)
+
+- [ ] 15 résistances de **330 Ω** (1/4 W) : une par LED rouge, une par couleur de la multicolore.
+- [ ] Une résistance **par LED**, en série, d'un côté ou de l'autre. Pas une seule résistance commune.
+- [ ] Alimentation du Mega débranchée pendant le câblage.
+
+Calcul (LED rouge, environ 2 V) : (5 − 2) / 330 = 9 mA par LED. Le tout fait environ 130 mA, sous le maximum de 200 mA du Mega. Avec 220 Ω, on frôlerait les 200 mA.
+
+## 2. Essayer le nouveau programme
+
+- [ ] Téléverser `leds-borne.ino` (carte Mega 2560).
+- [ ] Moniteur série : 115200 bauds, « Nouvelle ligne ».
+- [ ] `C 1`, `C 2`, `C 4` : noter les couleurs. Si deux couleurs s'allument à la fois, mettre `MULTI_INVERSEE` à `true`.
+- [ ] `N 1` à `N 12` : noter l'ordre et l'emplacement des LED rouges.
+
+| Ordre | Couleur |
+|---|---|
+| C 1 (broche 65) | |
+| C 2 (broche 66) | |
+| C 4 (broche 67) | |
+
+## 3. Relier à la borne
+
+- [ ] Câble USB entre le Mega et le Raspberry de la borne.
+- [ ] Musse-Zik Arcade : bleu ou rouge selon le joueur, compte à rebours sur les LED rouges en fin de morceau.
+
+## 4. Projet : 4 bandeaux de 16 LED commandées une par une (64 LED)
+
+**Choix retenu : bandeaux 3 fils WS2812B.** Dans tous les cas, le Mega actuel suffit, sans Uno ni Nano en plus. Un Uno séparé reste possible (même puce que le Nano), avec son propre port USB.
+
+**LED adressables (WS2812B, 5 V)**
+- 1 seule broche pour les 64 LED, bandeaux à la suite.
+- Alimentation 5 V séparée, 4 A ou plus (64 × 60 mA = 3,8 A en blanc à fond). Ne pas les alimenter par l'Arduino.
+- Masses de l'alimentation et de l'Arduino reliées ensemble.
+- Résistance de 330 à 470 Ω sur le fil de données, condensateur de 1000 µF sur l'alimentation.
+- Programme : l'envoi aux LED bloque la réception série environ 2 ms, donc attendre la réponse « ok » avant l'ordre suivant.
+
+**LED simples, une couleur**
+- 64 sorties directes : impossible sur un Uno ou un Nano (une vingtaine de broches), et insuffisant sur le Mega (55 broches libres au mieux).
+- Un circuit **MAX7219** pilote exactement 64 LED avec 3 broches. Une seule résistance règle le courant de toutes les LED.
+- Câblage en matrice 8 × 8 ; luminosité commune aux 64 LED.
+
+### Câblage des WS2812B
+
+- [ ] Alimentation 5 V, 5 A (3,8 A au maximum, plus une marge).
+- [ ] +5 V et masse amenés de l'alimentation à **chaque** bandeau, en parallèle.
+- [ ] Données : broche 6 de l'Arduino → résistance 330 à 470 Ω → DIN du 1er bandeau, puis DOUT → DIN du suivant. Respecter le sens des flèches.
+- [ ] Masse de l'Arduino reliée à celle de l'alimentation.
+- [ ] Condensateur 1000 µF (6,3 V ou plus) entre + et − à l'entrée du 1er bandeau, polarité à respecter.
+- [ ] Ne pas relier le +5 V des bandeaux à celui de l'Arduino alimenté en USB.
+- [ ] Allumer l'alimentation des bandeaux avant l'Arduino, ou en même temps.
+- [ ] Bibliothèque Arduino : Adafruit NeoPixel ou FastLED. Luminosité à limiter dans le programme.
+
+## 5. Bandeaux arrière (Uno)
+
+- Programme : `bandeaux-arriere/bandeaux-arriere.ino` (bibliothèque Adafruit NeoPixel).
+- Bandeau 1 : broche 6. Bandeau 2 : broche 7. Poussoir : entre broche **2** et GND, sans résistance.
+- Modes : 1 éteint, 2 vagues rouges, 3 rouges + éclat blanc, 4 rouges et blanches, 5 mandala indien (jaune, orange, rouge, violet).
+- Disposition en U : bandeau 1 en L, bandeau 2 en L inversé, alimentations et première LED en haut, jonction au milieu en bas.
+- ⚠️ **L'alimentation dédiée est en 9 V, 3 A** (et non 5 V) : un bandeau grillé le 24/12/2026. Ne jamais la relier directement aux bandeaux ni à une broche 5V.
+- [ ] Ajouter un convertisseur abaisseur 9 V → 5 V pour les bandeaux, réglé à 5,0 V au multimètre avant de les brancher.
+- Uno et Mega : en 9 V par leur prise jack.
+- [ ] Remplacer ou réparer le bandeau grillé.
+- `COURANT_MAX` réglé à 2000 mA : à adapter au convertisseur choisi. À revoir si d'autres bandeaux s'y ajoutent (4 bandeaux : 3,8 A au maximum).
+
+## 6. Programme commun sur la Mega (24/12/2026)
+
+- Programme : `borne-complete/borne-complete.ino` (bibliothèque Adafruit NeoPixel). Essayé sur la borne le 24/12/2026 : tout fonctionne. Il remplacera l'Uno.
+- Modes : 1 vagues rouges, 2 rouges + éclat blanc, 3 rouges et blanches, 4 mandala, 5 éteint (le 3e œil reste allumé). L'allumage reprend le dernier mode animé.
+- Bandeaux : données sur **22** et **23**, avec 330 à 470 Ω en série. Poussoir : entre **24** et GND.
+- Côté gauche, de haut en bas : 6, 4, 2. Côté droit : 7, 5, 3. Façade, de gauche à droite : 9, 11, 13, 12, 10, 8.
+- Masque de Ganesh, corrigé après essai : œil droit sur A14 ou A11, œil gauche sur A13, 3e œil (LED autonome) sur A12. Vérifié sur la borne en mode éteint.
+- [ ] LED du bas à gauche : le plan indique la broche 1, le programme utilise la **2**. À vérifier.
+- [ ] Résistances de 330 Ω sur les 14 LED rouges.
+- [ ] Alimentation 10 V : un module LM2596 à 8,0 V pour le jack, un autre à 5,0 V pour les bandeaux. Tous les − ensemble, jamais les +.
+- `COURANT_MAX` : 1500 mA pour les bandeaux.
+- La Mega contenait un programme d'horloge de 2017, copié dans `sauvegarde-mega/`.
+- `leds-borne.ino` et `leds.py` utilisent d'autres ordres USB : le pilotage par Musse-Zik n'est pas repris ici.
