@@ -3,20 +3,29 @@
 // 3e œil du masque de Ganesh, un poussoir.
 // Bibliothèque nécessaire : « Adafruit NeoPixel ».
 //
-// Poussoir : appui court = mode suivant ; appui long (1 s) = éteindre ou rallumer.
-//   1 vagues rouges                               8 aurore boréale (vert, violet)
-//   2 vagues rouges, éclat blanc par moments      9 feu
-//   3 vagues rouges et blanches                  10 néon années 80 (rose, cyan)
-//   4 mandala indien                             11 pluie verte
-//   5 vitrine (blanc chaud, calme)               12 balayage rouge (K2000)
-//   6 arc-en-ciel                                13 Pac-Man et les fantômes
-//   7 océan                                      14 fête (comètes multicolores)
-//                                                15 éteint (le 3e œil reste allumé)
+// Poussoir : appui court = mode suivant ; appui long (3 s) = éteindre. Éteint, tout appui rallume.
+// 42 modes : 1 à 21 avec toutes les LED, 22 à 42 les mêmes sans les deux bandeaux arrière.
+//    1 Hindou (vagues rouges)     8 Paon                   15 Crépuscule
+//    2 Krishna (éclat blanc)      9 Holi (poudres)         16 Pac-Man
+//    3 Ganesh (rouge et blanc)   10 Bhangra (tambour)      17 Néon
+//    4 Mandala                   11 Arc-en-ciel            18 Disco
+//    5 Diwali (lampes à huile)   12 Océan                  19 Rideaux
+//    6 Mala (guirlandes)         13 Aurore                 20 Égaliseur
+//    7 Sari                      14 Vitrail                21 Tourbillon
+//   1 à 10 : Inde, de plus en plus rapide à partir du 5 ; 11 à 15 : très colorés et lents ;
+//   16 à 21 : très colorés, de plus en plus rapides. 22 à 42 : même nom suivi de « avant ».
+// À chaque changement et à l'allumage, la Mega envoie en USB le numéro et le nom : « mode 27 Mala avant », « mode 0 OFF ».
+//   0 = éteint (le 3e œil reste allumé), hors de la liste : seulement par l'appui long.
+//
+// Décor pris en compte à partir du mode 5 : vitrine et arrière peints en rouge (ils renvoient peu le vert
+// et le bleu), console noire en haut (elle ne montre que des reflets), console grise en bas (elle prend
+// toutes les couleurs, et paraît vite trop claire).
 // À l'allumage, la borne reprend le dernier mode animé : jamais « éteint ».
 //
-// Pour les essais, en USB à 9600 bauds : « M 1 » à « M 15 » (mode), « B 0 » à « B 255 » (luminosité),
+// Pour les essais, en USB à 9600 bauds : « M 0 » à « M 42 » (mode), « B 0 » à « B 255 » (luminosité),
 // « T 1 » à « T 14 » (une seule LED rouge allumée, dans l'ordre du tableau ROUGES), « T 0 » (fin du test),
 // « P 1 » à « P 4 » (un seul bandeau : première LED verte, dernière rouge, les autres bleu pâle), « P 0 » (fin),
+// « R 0 » à « R 255 » (part de rouge gardée dans les modes très colorés),
 // « I 0 » (durée de l'image la plus longue depuis la dernière demande, en ms).
 #include <Adafruit_NeoPixel.h>
 #include <EEPROM.h>
@@ -40,7 +49,11 @@ const bool BANDEAU_1_A_DROITE = false;
 
 const byte NB = NB_BANDEAUX * PAR_BANDEAU;
 const byte ARRIERE = 2 * PAR_BANDEAU;         // les LED 0 à 31 sont à l'arrière, 32 à 63 dans la vitrine
-const byte NB_MODES = 15, ETEINT = 15;
+const byte NB_EFFETS = 21, NB_MODES = 2 * NB_EFFETS, ETEINT = 0;
+const byte PREMIER_DECOR = 5, PREMIER_COLORE = 11;     // premiers modes adaptés au décor, puis très colorés
+// Force des étages à partir du mode 5 : à revoir si les consoles changent.
+const byte FORCE_BAS = 200;                  // console grise : un peu moins, sinon elle paraît délavée
+const byte FORCE_HAUT = 255;                 // console noire : tout
 Adafruit_NeoPixel bandeaux[NB_BANDEAUX] = {
   Adafruit_NeoPixel(PAR_BANDEAU, BROCHES[0], NEO_GRB + NEO_KHZ800),
   Adafruit_NeoPixel(PAR_BANDEAU, BROCHES[1], NEO_GRB + NEO_KHZ800),
@@ -66,7 +79,10 @@ const byte OEIL = NB_ROUGES - 2;             // les deux yeux sont à la fin du 
 byte leds[NB][3];
 byte rouges[NB_ROUGES];
 byte luminosite = 255;
+byte partRouge = 195;                        // modes très colorés : le fond rouge en ajoute déjà
 byte mode = 1, dernierAnime = 1;
+byte effet = 1;                              // 1 à 21 : le même pour les modes 5 et 26, par exemple
+bool sansArriere = false;                    // modes 22 à 42
 byte test = 0, testBandeau = 0;
 bool aEnregistrer = false;
 unsigned long changement = 0, derniereImage = 0;
@@ -127,15 +143,28 @@ void montrerBandeau(byte n) {
 
 void afficher() {
   if (testBandeau) montrerBandeau(testBandeau);
+  // Adaptation au décor, bandeau par bandeau : 255 = inchangé.
+  byte part[NB_BANDEAUX][3];
+  for (byte n = 0; n < NB_BANDEAUX; n++) {
+    byte force = effet < PREMIER_DECOR || testBandeau ? 255 : n == 2 ? FORCE_BAS : n == 3 ? FORCE_HAUT : 255;
+    part[n][0] = effet >= PREMIER_COLORE && !testBandeau ? force * (partRouge + 1) >> 8 : force;
+    part[n][1] = part[n][2] = force;
+  }
+  bool cacher = sansArriere && !testBandeau;
+  if (cacher) for (byte i = 0; i < ARRIERE; i++) regler(i, 0, 0, 0);
   // Environ 20 mA par couleur à fond, et 1 mA par LED même éteinte.
   unsigned long total = 0;
-  for (byte i = 0; i < NB; i++) total += leds[i][0] + leds[i][1] + leds[i][2];
+  for (byte i = 0; i < NB; i++) {
+    for (byte x = 0; x < 3; x++) total += leds[i][x] * (part[i / PAR_BANDEAU][x] + 1) >> 8;
+  }
   unsigned long echelle = luminosite;
   unsigned long courant = total * echelle / 255 * 20 / 255;
   if (courant > COURANT_MAX - NB) echelle = echelle * (COURANT_MAX - NB) / courant;
-  unsigned int e = echelle + 1;                // 256 = pleine valeur : un décalage remplace une division, bien plus lente
+  // 256 = pleine valeur : un décalage remplace une division, bien plus lente.
   for (byte i = 0; i < NB; i++) {
-    bandeaux[i / PAR_BANDEAU].setPixelColor(i % PAR_BANDEAU, leds[i][0] * e >> 8, leds[i][1] * e >> 8, leds[i][2] * e >> 8);
+    byte c[3];
+    for (byte x = 0; x < 3; x++) c[x] = (leds[i][x] * (part[i / PAR_BANDEAU][x] + 1) >> 8) * ((unsigned int)echelle + 1) >> 8;
+    bandeaux[i / PAR_BANDEAU].setPixelColor(i % PAR_BANDEAU, c[0], c[1], c[2]);
   }
   for (byte n = 0; n < NB_BANDEAUX; n++) {
     attendreCreneau();
@@ -192,7 +221,7 @@ void eclatBlanc() {
   unsigned long t = millis();
   if ((long)(t - prochain) >= 0) {
     debut = t;
-    position = random(NB);
+    position = random(sansArriere ? ARRIERE : 0, NB);
     prochain = t + random(1500, 5000);
   }
   if (t - debut < 500) {
@@ -278,10 +307,11 @@ void mandala() {
   }
 }
 
-// ---- Les dix modes ajoutés avec la vitrine
+// ---- Outils des modes 5 à 21
 byte sinus(byte a) { return Adafruit_NeoPixel::sine8(a); }
 byte adoucir(byte v) { return Adafruit_NeoPixel::gamma8(v); }
 byte doser(byte v, byte force) { return v * (force + 1) >> 8; }
+byte ajouter(byte a, byte b) { return a > 255 - b ? 255 : a + b; }
 
 // teinte : 0 à 65535, un tour complet des couleurs.
 void reglerTeinte(byte i, unsigned int teinte, byte force) {
@@ -289,17 +319,40 @@ void reglerTeinte(byte i, unsigned int teinte, byte force) {
   regler(i, doser(adoucir(c >> 16), force), doser(adoucir(c >> 8), force), doser(adoucir(c), force));
 }
 
+// Palettes de 8 couleurs qui se fondent l'une dans l'autre ; place : 0 à 255, un tour complet.
+const byte SOUCI[8][3] = {{255, 60, 0}, {255, 110, 0}, {255, 170, 10}, {255, 200, 25}, {255, 140, 0}, {255, 70, 0}, {255, 15, 0}, {255, 25, 0}};
+const byte SARI[8][3] = {{255, 0, 90}, {220, 0, 130}, {130, 0, 200}, {200, 0, 130}, {255, 0, 60}, {255, 90, 0}, {255, 180, 10}, {255, 60, 20}};
+const byte PAON[8][3] = {{120, 0, 200}, {30, 20, 230}, {0, 130, 200}, {0, 210, 130}, {255, 190, 0}, {255, 100, 0}, {230, 0, 90}, {170, 0, 160}};
+const byte VITRAIL[8][3] = {{0, 230, 140}, {0, 140, 255}, {70, 0, 255}, {230, 0, 200}, {255, 0, 60}, {255, 130, 0}, {240, 220, 0}, {70, 240, 0}};
+const byte CREPUSCULE[8][3] = {{20, 0, 200}, {90, 0, 230}, {200, 0, 190}, {255, 20, 110}, {255, 90, 20}, {255, 160, 30}, {255, 30, 90}, {120, 0, 220}};
+void reglerPalette(byte i, const byte palette[8][3], byte place, byte force) {
+  byte n = place >> 5, suivante = (n + 1) & 7;
+  unsigned int f = (place & 31) * 8;
+  byte c[3];
+  for (byte x = 0; x < 3; x++) c[x] = doser((palette[n][x] * (256 - f) + palette[suivante][x] * f) >> 8, force);
+  regler(i, c[0], c[1], c[2]);
+}
+
 // Laisse une traînée : chaque couleur garde n/256 de sa valeur d'une image à l'autre.
-void estomper(byte r, byte v, byte b) {
-  for (byte i = 0; i < NB; i++) regler(i, leds[i][0] * r >> 8, leds[i][1] * v >> 8, leds[i][2] * b >> 8);
+void estomper(byte n) {
+  for (byte i = 0; i < NB; i++) regler(i, leds[i][0] * n >> 8, leds[i][1] * n >> 8, leds[i][2] * n >> 8);
 }
 void estomperRouges(byte n) {
   for (byte k = 0; k < NB_ROUGES; k++) rouges[k] = rouges[k] * n >> 8;
 }
 
-// Houle lente des LED rouges, pour accompagner les modes calmes.
+// Houle des LED rouges, pour accompagner les modes calmes.
 void houleRouge(unsigned long t, byte force) {
   for (byte k = 0; k < NB_ROUGES; k++) rouges[k] = doser(adoucir(sinus((byte)(ROUGES[k].d * 10 - t / 24))), force);
+}
+
+// Reflet clair qui glisse sur la console noire : sans lui, elle disparaît dans les modes lents.
+void refletHaut(unsigned long t) {
+  for (byte i = ARRIERE + PAR_BANDEAU; i < NB; i++) {
+    byte v = adoucir(adoucir(sinus((byte)(colonne(i) * 9 - t / 30))));
+    v = doser(v, 150);
+    regler(i, ajouter(leds[i][0], v), ajouter(leds[i][1], v), ajouter(leds[i][2], v));
+  }
 }
 
 // Les deux circuits de 32 LED : l'arrière (de gauche à droite) et la vitrine
@@ -312,177 +365,325 @@ void surCircuits(int p, byte r, byte v, byte b) {
   regler(circuitVitrine(p), r, v, b);
 }
 
-// 5. Blanc chaud sur les consoles, avec un reflet qui passe lentement ; l'arrière reste en veilleuse.
-void vitrine() {
+// ---- Inde, de plus en plus rapide (vitesse : durée du passage d'une LED à la suivante)
+// 5. Lampes à huile : une flamme dorée toutes les 4 LED, qui vacille doucement. Rien ne se déplace.
+void lampes() {
+  static byte flamme[NB / 4 + NB_ROUGES];
+  static byte image = 0;
   unsigned long t = millis();
-  for (byte i = 0; i < NB; i++) {
-    byte reflet = adoucir(adoucir(sinus((byte)(colonne(i) * 8 + (etageHaut(i) ? 0 : 128) - t / 40))));
-    byte f = i < ARRIERE ? 45 : 165 + (reflet * 90 >> 8);
-    regler(i, f, doser(150, f), doser(55, f));
+  if (++image % 4 == 0) {
+    for (byte n = 0; n < sizeof(flamme); n++) flamme[n] = (flamme[n] * 7 + random(130, 256)) >> 3;
   }
-  houleRouge(t, 90);
+  const byte HALO[4] = {70, 255, 70, 22};
+  for (byte i = 0; i < NB; i++) {
+    byte n = i / 4;
+    byte f = doser(doser(flamme[n], HALO[i % 4]), 150 + (sinus((byte)(n * 45 + t / 24)) * 105 >> 8));
+    regler(i, ajouter(f, 10), doser(f, i % 4 == 1 ? 150 : 95), f / 16);
+  }
+  for (byte k = 0; k < NB_ROUGES; k++) rouges[k] = doser(adoucir(flamme[NB / 4 + k]), 200);
 }
 
-// 6. Toute la boucle ; les étages de la vitrine tournent en sens contraires.
+// 6. Guirlandes de soucis, orange et or, qui descendent des deux côtés. 320 ms par LED.
+void guirlandes() {
+  unsigned long t = millis();
+  for (byte i = 0; i < NB; i++) {
+    byte d = distance(i);
+    reglerPalette(i, SOUCI, d * 16 + t / 20, 40 + doser(adoucir(sinus((byte)(d * 64 + t / 5))), 215));
+  }
+  for (byte k = 0; k < NB_ROUGES; k++) rouges[k] = 20 + doser(adoucir(sinus((byte)(ROUGES[k].d * 32 + t / 10))), 220);
+}
+
+// 7. Soie rose, violette et or, parcourue de fils d'or. 200 ms par LED.
+void sari() {
+  unsigned long t = millis();
+  for (byte i = 0; i < NB; i++) {
+    byte u = trajet(i);
+    reglerPalette(i, SARI, u * 8 - t / 25, 70 + doser(sinus((byte)(u * 20 - t / 10)), 185));
+    byte fil = adoucir(adoucir(adoucir(sinus((byte)(u * 20 + t / 10)))));
+    regler(i, ajouter(leds[i][0], fil), ajouter(leds[i][1], doser(fil, 170)), ajouter(leds[i][2], fil / 10));
+  }
+  for (byte k = 0; k < NB_ROUGES; k++) rouges[k] = adoucir(sinus((byte)(ROUGES[k].u * 20 - t / 10)));
+}
+
+// 8. Le paon fait la roue : des ocelles s'ouvrent depuis le milieu. 130 ms par LED.
+void paon() {
+  unsigned long t = millis();
+  for (byte i = 0; i < NB; i++) {
+    byte d = distance(i);
+    reglerPalette(i, PAON, d * 20 - t * 2 / 13, 30 + doser(adoucir(sinus((byte)(d * 40 - t * 4 / 13))), 225));
+  }
+  for (byte k = 0; k < NB_ROUGES; k++) rouges[k] = adoucir(sinus((byte)(ROUGES[k].d * 40 - t * 4 / 13)));
+}
+
+// Éclosions : des taches de couleur naissent au hasard sur un bandeau et s'étalent des deux côtés.
+//   pas : durée du passage d'une LED à la suivante ; attente : nombre de pas entre deux naissances.
+const byte POUDRES[6][3] = {{255, 0, 110}, {255, 80, 0}, {255, 190, 0}, {140, 0, 220}, {0, 170, 190}, {255, 0, 30}};
+void eclosions(byte pas, byte attente, byte rayon, byte trainee) {
+  struct Tache { byte bandeau, centre, age, c[3]; };
+  static Tache taches[8];
+  static byte suivante = 0, compte = 0;
+  static unsigned long prochain = 0;
+  unsigned long t = millis();
+  estomper(trainee);
+  estomperRouges(215);
+  if ((long)(t - prochain) < 0) return;
+  prochain = t + pas;
+  if (++compte >= attente) {
+    compte = 0;
+    Tache &n = taches[suivante];
+    suivante = (suivante + 1) % 8;
+    n.bandeau = random(sansArriere ? 2 : 0, NB_BANDEAUX);
+    n.centre = random(PAR_BANDEAU);
+    n.age = 1;
+    byte couleur = random(6);
+    for (byte x = 0; x < 3; x++) n.c[x] = POUDRES[couleur][x];
+    for (byte q = 0; q < 2; q++) rouges[random(NB_ROUGES)] = 255;
+  }
+  for (byte q = 0; q < 8; q++) {
+    Tache &a = taches[q];
+    if (!a.age) continue;
+    byte loin = a.age - 1, force = 255 - loin * (170 / rayon);
+    for (int8_t cote = -1; cote <= 1; cote += 2) {
+      int place = a.centre + cote * loin;
+      if (place >= 0 && place < PAR_BANDEAU)
+        regler(a.bandeau * PAR_BANDEAU + place, doser(a.c[0], force), doser(a.c[1], force), doser(a.c[2], force));
+    }
+    if (++a.age > rayon + 1) a.age = 0;
+  }
+}
+
+// 9. Holi : des poignées de poudre de couleur éclatent partout. 80 ms par LED.
+void holi() { eclosions(80, 1, 5, 240); }
+
+// 10. Tambour dhol, 130 temps par minute : chaque coup part du milieu, un contretemps doré le suit. 45 ms par LED.
+byte coup(unsigned long t, byte d, byte &couleur, bool &contretemps) {
+  unsigned long local = t + 100000UL - d * 45U;
+  unsigned int phase = local % 460;
+  couleur = local / 460 % 6;
+  contretemps = phase >= 307;
+  if (contretemps) phase -= 307;
+  if (phase >= 150) return 0;
+  return (contretemps ? 170 : 255) - phase;
+}
+void dhol() {
+  unsigned long t = millis();
+  byte couleur;
+  bool contretemps;
+  for (byte i = 0; i < NB; i++) {
+    byte f = coup(t, distance(i), couleur, contretemps);
+    if (!f) regler(i, 30, 3, 0);
+    else if (contretemps) regler(i, f, doser(150, f), 0);
+    else regler(i, doser(POUDRES[couleur][0], f), doser(POUDRES[couleur][1], f), doser(POUDRES[couleur][2], f));
+  }
+  for (byte k = 0; k < NB_ROUGES; k++) rouges[k] = coup(t, ROUGES[k].d, couleur, contretemps);
+}
+
+// ---- Très colorés et lents
+// 11. Un tour en 22 s ; les étages de la vitrine tournent en sens contraires.
 void arcEnCiel() {
   unsigned long t = millis();
-  unsigned int tour = t * 5;                     // un tour en 13 s
+  unsigned int tour = t * 3;
   for (byte i = 0; i < NB; i++) {
     if (i < ARRIERE) reglerTeinte(i, trajet(i) * 2048U - tour, 230);
     else reglerTeinte(i, etageHaut(i) ? colonne(i) * 2048U - tour : colonne(i) * 2048U + tour, 230);
   }
-  houleRouge(t, 200);
+  refletHaut(t);
+  houleRouge(t, 160);
 }
 
-// 7. Deux houles bleues qui se croisent, un peu d'écume sur les crêtes.
+// 12. Deux houles bleues qui se croisent, un peu d'écume sur les crêtes.
 void ocean() {
   unsigned long t = millis();
   for (byte i = 0; i < NB; i++) {
     byte u = trajet(i);
     byte a = sinus((byte)(u * 11 - t / 28)), b = sinus((byte)(u * 7 + t / 41));
     byte m = (a + b) / 2, ecume = m > 215 ? (m - 215) * 3 : 0;
-    regler(i, ecume, 8 + doser(adoucir(a), 130) + ecume / 2, 45 + doser(adoucir(m), 210));
+    regler(i, ecume, 15 + doser(adoucir(a), 170) + ecume / 2, 60 + doser(adoucir(m), 195));
   }
-  houleRouge(t, 60);
+  refletHaut(t);
+  houleRouge(t, 40);
 }
 
-// 8. Des voiles verts et violets dont la couleur et la clarté glissent séparément.
+// 13. Des voiles verts et violets dont la couleur et la clarté glissent séparément.
 void aurore() {
   unsigned long t = millis();
   for (byte i = 0; i < NB; i++) {
     byte u = trajet(i);
     byte melange = sinus((byte)(u * 9 + t / 37));
     byte voile = (sinus((byte)(u * 13 - t / 23)) + sinus((byte)(u * 5 + t / 53))) / 2;
-    reglerTeinte(i, 21000U + melange * 118U, 25 + doser(adoucir(voile), 230));       // du vert au violet
+    reglerTeinte(i, 21000U + melange * 118U, 35 + doser(adoucir(voile), 220));       // du vert au violet
   }
-  houleRouge(t, 80);
+  refletHaut(t);
+  houleRouge(t, 60);
 }
 
-// 9. Chaque LED a sa propre braise, qui vacille autour de celle de ses voisines.
-void feu() {
-  static byte braise[NB + NB_ROUGES];
-  static unsigned long suivant = 0;
+// 14 et 15. De grandes plages de couleur qui se déforment lentement ; les étages glissent en sens contraires.
+void plages(const byte palette[8][3], byte largeur, byte lenteur) {
   unsigned long t = millis();
-  if ((long)(t - suivant) >= 0) {
-    suivant = t + 40;
-    for (byte i = 0; i < NB + NB_ROUGES; i++) {
-      byte cible = random(8) ? random(70, 190) : 255;                     // une flamme plus vive de temps en temps
-      braise[i] = (braise[i] * 5 + cible * 3) >> 3;
-    }
-  }
   for (byte i = 0; i < NB; i++) {
-    byte f = braise[i];
-    regler(i, f, doser(f > 60 ? (f - 60) / 2 : 0, f), f > 215 ? (f - 215) / 4 : 0);
+    byte u = trajet(i);
+    byte place = u * largeur + sinus((byte)(u * 7 + t / 47)) / 3 + (etageHaut(i) ? -(t / lenteur) : t / lenteur);
+    reglerPalette(i, palette, place, 150 + doser(sinus((byte)(u * 17 - t / 31)), 105));
   }
-  for (byte k = 0; k < NB_ROUGES; k++) rouges[k] = adoucir(braise[NB + k]);
+  refletHaut(t);
+  houleRouge(t, 120);
 }
+void vitrail() { plages(VITRAIL, 16, 30); }
+void crepuscule() { plages(CREPUSCULE, 9, 24); }
 
-// 10. Rose et cyan qui défilent, avec une pulsation douce à 100 battements par minute.
-void neon() {
-  unsigned long t = millis();
-  unsigned int phase = t % 600;
-  byte pouls = 255 - phase / 5;                  // 255 à 136
-  for (byte i = 0; i < NB; i++) {
-    byte p = trajet(i) * 16;
-    byte m = sinus(etageHaut(i) ? (byte)(p + t / 10) : (byte)(p - t / 10));
-    m = m < 96 ? 0 : m > 160 ? 255 : (m - 96) * 4 - (m == 160 ? 1 : 0);              // bords nets, sans marche
-    regler(i, doser(255 - m, pouls), doser(doser(170, m), pouls), doser(110 + doser(145, m), pouls));
-  }
-  for (byte k = 0; k < NB_ROUGES; k++) rouges[k] = adoucir((phase < 300) == (ROUGES[k].broche & 1) ? 255 - phase % 300 / 2 : 60);
-}
-
-// 11. Des gouttes à tête claire descendent l'arrière, et tombent d'un étage à l'autre dans la vitrine.
-void pluieVerte() {
-  static int tete[4] = { -3, -9, -6, -14};       // deux gouttes par bandeau arrière
-  static byte bas[PAR_BANDEAU];                  // images avant l'arrivée à l'étage du bas, par colonne
-  static byte image = 0;
-  image++;
-  estomper(150, 236, 165);
-  estomperRouges(225);
-  if (image % 4 == 0) {
-    for (byte g = 0; g < 4; g++) {
-      if (++tete[g] >= PAR_BANDEAU) {
-        tete[g] = -(int)random(2, 16);
-        rouges[g < 2 ? random(3) : 3 + random(3)] = 255;                             // LED rouge du même côté
-      }
-      if (tete[g] >= 0) regler(g / 2 * PAR_BANDEAU + tete[g], 120, 255, 130);
-    }
-  }
-  if (image % 7 == 0) {
-    byte x = random(PAR_BANDEAU);
-    regler(ARRIERE + PAR_BANDEAU + x, 120, 255, 130);
-    bas[x] = 9;
-    if (x < 4) rouges[6 + random(6)] = 160;
-  }
-  for (byte x = 0; x < PAR_BANDEAU; x++) {
-    if (bas[x] && --bas[x] == 0) regler(ARRIERE + PAR_BANDEAU - 1 - x, 120, 255, 130);
-  }
-}
-
-// 12. Aller et retour ; les deux étages, et les deux côtés de l'arrière, vont en sens opposés.
-void balayage() {
-  byte pas = millis() / 45 % 30;
-  byte x = pas < 16 ? pas : 30 - pas;
-  estomper(218, 0, 0);
-  estomperRouges(218);
-  regler(ARRIERE + PAR_BANDEAU + x, 255, 0, 0);            // haut : de gauche à droite
-  regler(ARRIERE + x, 255, 0, 0);                          // bas : de droite à gauche
-  regler(x, 255, 0, 0);
-  regler(PAR_BANDEAU + 15 - x, 255, 0, 0);
-  rouges[11 - x * 3 / 8] = 255;                            // façade
-  rouges[x / 6] = rouges[5 - x / 6] = 255;                 // côtés
-  if (x == 7 || x == 8) rouges[OEIL] = rouges[OEIL + 1] = 255;
-}
-
-// 13. Pac-Man mange les points, poursuivi par les quatre fantômes ; puis il revient et les chasse, bleus de peur.
-const byte FANTOMES[4][3] = {{255, 0, 0}, {255, 60, 110}, {0, 190, 220}, {255, 90, 0}};
+// ---- Très colorés, de plus en plus rapides
+// 16. Pac-Man mange les points, poursuivi par les quatre fantômes ; puis il revient et les chasse, bleus de peur.
+//     90 ms par LED.
+const byte FANTOMES[4][3] = {{255, 0, 0}, {255, 60, 140}, {0, 210, 230}, {255, 90, 0}};
 void pacman() {
   const byte COURSE = ARRIERE + 14;
   unsigned long t = millis() - changement;
-  unsigned int pas = t / 95 % (2 * COURSE);
+  unsigned int pas = t / 90 % (2 * COURSE);
   bool retour = pas >= COURSE;
   int p = retour ? (int)(2 * COURSE - 1 - pas) - 13 : pas;             // place de Pac-Man
-  bool bouche = t / 190 & 1;
-  remplir(0, 0, 0);
-  if (!retour) for (int x = 1; x < ARRIERE; x += 3) if (x > p) surCircuits(x, 28, 22, 16);
+  bool bouche = t / 180 & 1;
+  remplir(0, 0, 38);                             // le bleu du labyrinthe
+  if (!retour) for (int x = 1; x < ARRIERE; x += 3) if (x > p) surCircuits(x, 90, 90, 75);
   for (byte f = 0; f < 4; f++) {
     int place = retour ? p + 4 + 2 * f : p - 4 - 2 * f;
     // En fuite, le premier fantôme rattrapé clignote en blanc.
     if (!retour) surCircuits(place, FANTOMES[f][0], FANTOMES[f][1], FANTOMES[f][2]);
-    else if (f == 0 && bouche) surCircuits(place, 120, 120, 160);
-    else surCircuits(place, 0, 0, 220);
+    else if (f == 0 && bouche) surCircuits(place, 140, 140, 170);
+    else surCircuits(place, 0, 110, 255);
   }
-  surCircuits(p, 255, bouche ? 170 : 120, 0);
+  surCircuits(p, 255, bouche ? 210 : 150, 0);
   estomperRouges(200);
   for (byte k = 0; k < OEIL; k++) if (abs((int)ROUGES[k].u - p * 44 / 32) <= 1) rouges[k] = 255;
   rouges[OEIL] = rouges[OEIL + 1] = retour ? 255 : (bouche ? 130 : 50);
 }
 
-// 14. Quatre comètes qui changent de couleur, et des éclats au hasard.
-void fete() {
-  static byte pas = 0;
-  static unsigned long suivant = 0;
-  static unsigned int teinte = 0;
+// 17. Rose et cyan qui défilent, avec une pulsation douce. 70 ms par LED.
+void neon() {
   unsigned long t = millis();
-  estomper(205, 205, 205);
-  estomperRouges(215);
-  if ((long)(t - suivant) >= 0) {
-    suivant = t + 28;
-    pas = (pas + 1) % ARRIERE;
-    teinte += 420;
-    byte oppose = (pas + 16) % ARRIERE;
-    reglerTeinte(circuitVitrine(pas), teinte, 255);
-    reglerTeinte(circuitVitrine(oppose), teinte + 32768U, 255);
-    reglerTeinte(circuitArriere(ARRIERE - 1 - pas), teinte + 16384U, 255);
-    reglerTeinte(circuitArriere(ARRIERE - 1 - oppose), teinte + 49152U, 255);
-    if (pas % 3 == 0) reglerTeinte(random(NB), random(65536), 255);
-    if (pas % 4 == 0) rouges[random(NB_ROUGES)] = 255;
+  unsigned int phase = t % 560;
+  byte pouls = 255 - phase / 5;                  // 255 à 144
+  byte defile = t * 8 / 35;
+  for (byte i = 0; i < NB; i++) {
+    byte p = trajet(i) * 16;
+    byte m = sinus(etageHaut(i) ? (byte)(p + defile) : (byte)(p - defile));
+    m = m < 96 ? 0 : m >= 160 ? 255 : (m - 96) * 4;                                   // bords nets
+    regler(i, doser(255 - m, pouls), doser(doser(200, m), pouls), doser(120 + doser(135, m), pouls));
+  }
+  for (byte k = 0; k < NB_ROUGES; k++) rouges[k] = adoucir((phase < 280) == (ROUGES[k].broche & 1) ? 255 - phase % 280 / 2 : 60);
+}
+
+// 18. Disco : des carreaux de 4 LED, tous allumés ; l'un après l'autre, ils sautent à une autre couleur. Rien ne glisse.
+void disco() {
+  static byte teintes[NB / 4], eclat[NB / 4];
+  static unsigned long prochain = 0;
+  unsigned long t = millis();
+  if ((long)(t - prochain) >= 0) {
+    prochain = t + (sansArriere ? 110 : 60);
+    byte n = random(sansArriere ? NB / 8 : 0, NB / 4);
+    teintes[n] += random(60, 196);
+    eclat[n] = 255;
+    rouges[random(NB_ROUGES)] = 255;
+  }
+  estomperRouges(236);
+  for (byte n = 0; n < NB / 4; n++) if (eclat[n] < 120) eclat[n] = 120; else if (eclat[n] > 122) eclat[n] -= 3;
+  for (byte i = 0; i < NB; i++) reglerTeinte(i, (teintes[i / 4] + i / 4 * 48) * 256U, eclat[i / 4]);
+}
+
+// 19. Rideaux : une couleur unie recouvre la précédente, du milieu vers les bords, puis des bords vers le milieu.
+//     40 ms par LED, une couleur toutes les 0,8 s.
+void rideaux() {
+  unsigned long pas = millis() / 40;
+  byte phase = pas % 20;
+  unsigned int n = pas / 20;
+  for (byte i = 0; i < NB; i++) {
+    byte x = colonne(i), d = i < ARRIERE ? distance(i) : (x < 8 ? 7 - x : x - 8) * 2;
+    if (n & 1) d = 15 - d;
+    bool nouvelle = d <= phase;
+    reglerTeinte(i, (nouvelle ? n : n - 1) * 24500U, 230);
+    if (d == phase || d + 1 == phase) for (byte q = 0; q < 3; q++) leds[i][q] = ajouter(leds[i][q], 110);    // bord clair
+  }
+  for (byte k = 0; k < NB_ROUGES; k++) {
+    byte d = min(ROUGES[k].d, (byte)15);
+    if (n & 1) d = 15 - d;
+    rouges[k] = d <= phase ? 255 - (phase - d) * 13 : 20;
   }
 }
 
+// 20. Égaliseur : quatre colonnes de son qui bondissent, avec une crête blanche qui retombe. 30 ms par LED.
+//     Arrière : du bas vers le haut, de chaque côté. Vitrine : du milieu vers les bords.
+void egaliseur() {
+  static byte niveau[NB_BANDEAUX], cible[NB_BANDEAUX], crete[NB_BANDEAUX];
+  static byte pas = 0;
+  static unsigned long prochain = 0;
+  unsigned long t = millis();
+  if ((long)(t - prochain) >= 0) {
+    prochain = t + 30;
+    pas++;
+    for (byte n = 0; n < NB_BANDEAUX; n++) {
+      if ((pas + n * 2) % 8 == 0) cible[n] = random(5, 17);
+      else if (niveau[n] >= cible[n]) cible[n] = 2;                          // sommet atteint : ça retombe
+      if (niveau[n] < cible[n]) niveau[n] = min(niveau[n] + 2, 16);
+      else if (niveau[n] > 1) niveau[n]--;
+      if (niveau[n] >= crete[n]) crete[n] = niveau[n];
+      else if (pas % 4 == 0) crete[n]--;
+    }
+  }
+  for (byte i = 0; i < NB; i++) {
+    byte n = i / PAR_BANDEAU, x = colonne(i);
+    byte h = i < ARRIERE ? 15 - i % PAR_BANDEAU : (x < 8 ? 7 - x : x - 8) * 2;
+    if (h < niveau[n]) reglerTeinte(i, 30000U + h * 2700U, 255);              // turquoise, bleu, violet, rose, orange
+    else regler(i, 8, 0, 30);
+    if (crete[n] && (i < ARRIERE ? h == crete[n] - 1 : h / 2 == (crete[n] - 1) / 2)) regler(i, 230, 230, 230);
+  }
+  for (byte k = 0; k < 3; k++) {                                              // côtés, puis façade
+    rouges[k] = niveau[0] > 12 - 5 * k ? 255 : 12;
+    rouges[5 - k] = niveau[1] > 12 - 5 * k ? 255 : 12;
+    rouges[11 - k] = rouges[6 + k] = niveau[3] > 12 - 5 * k ? 255 : 12;
+  }
+  rouges[OEIL] = rouges[OEIL + 1] = min(niveau[2] * 16, 255);
+}
+
+// 21. Tourbillon : l'arc-en-ciel entier lancé à toute vitesse, criblé d'étincelles blanches. 20 ms par LED.
+void tourbillon() {
+  static byte etincelle[NB];
+  unsigned long t = millis();
+  unsigned int tour = t * 102;
+  for (byte q = 0; q < 2; q++) etincelle[random(sansArriere ? ARRIERE : 0, NB)] = 255;
+  for (byte i = 0; i < NB; i++) {
+    byte p = i < ARRIERE ? trajet(i) : colonne(i);
+    reglerTeinte(i, etageHaut(i) ? p * 2048U + tour : p * 2048U - tour, 200);
+    byte e = etincelle[i];
+    regler(i, ajouter(leds[i][0], e), ajouter(leds[i][1], e), ajouter(leds[i][2], e));
+    etincelle[i] = e * 3 / 5;
+  }
+  for (byte k = 0; k < NB_ROUGES; k++) rouges[k] = adoucir(sinus((byte)(ROUGES[k].u * 24 - t * 6 / 5)));
+}
+
 // ---- Modes et commandes
-void changerMode(byte m) {
+const char NOMS[NB_EFFETS][13] PROGMEM = {
+  "Hindou", "Krishna", "Ganesh", "Mandala", "Diwali", "Mala", "Sari", "Paon", "Holi", "Bhangra",
+  "Arc-en-ciel", "Océan", "Aurore", "Vitrail", "Crépuscule",
+  "Pac-Man", "Néon", "Disco", "Rideaux", "Égaliseur", "Tourbillon"
+};
+void annoncer() {
+  Serial.print(F("mode "));
+  Serial.print(mode);
+  Serial.print(' ');
+  if (mode == ETEINT) Serial.print(F("OFF"));
+  else Serial.print((const __FlashStringHelper *)NOMS[effet - 1]);
+  if (sansArriere) Serial.print(F(" avant"));
+  Serial.println();
+}
+
+void choisir(byte m) {
   mode = m;
+  effet = m == ETEINT ? 0 : (m - 1) % NB_EFFETS + 1;
+  sansArriere = m > NB_EFFETS;
+}
+
+void changerMode(byte m) {
+  choisir(m);
+  annoncer();
   if (m != ETEINT) dernierAnime = m;
   test = testBandeau = 0;
   remplir(0, 0, 0);
@@ -491,7 +692,7 @@ void changerMode(byte m) {
   aEnregistrer = true;
 }
 
-// Appui court (au relâchement) : mode suivant. Appui long (dès 1 s) : éteindre ou rallumer.
+// Appui court (au relâchement) : mode suivant. Appui long (dès 3 s) : éteindre. Éteint, tout appui rallume.
 void lirePoussoir() {
   static bool etat = HIGH, brut = HIGH, longFait = false;
   static unsigned long depuis = 0, appui = 0;
@@ -505,9 +706,9 @@ void lirePoussoir() {
     if (etat == LOW) {
       appui = millis();
       longFait = false;
-    } else if (!longFait) changerMode(mode % NB_MODES + 1);
+    } else if (!longFait) changerMode(mode == ETEINT ? dernierAnime : mode % NB_MODES + 1);
   }
-  if (etat == LOW && !longFait && millis() - appui >= 1000) {
+  if (etat == LOW && !longFait && millis() - appui >= 3000) {
     longFait = true;
     changerMode(mode == ETEINT ? dernierAnime : ETEINT);
   }
@@ -526,10 +727,11 @@ void lireUsb() {
     ligne[longueur] = 0;
     longueur = 0;
     int v = atoi(ligne + 1);
-    if (ligne[0] == 'M' && v >= 1 && v <= NB_MODES) changerMode(v);
+    if (ligne[0] == 'M' && v >= 0 && v <= NB_MODES) changerMode(v);
     else if (ligne[0] == 'B') luminosite = constrain(v, 0, 255);
     else if (ligne[0] == 'T' && v >= 0 && v <= NB_ROUGES) test = v;
     else if (ligne[0] == 'P' && v >= 0 && v <= NB_BANDEAUX) testBandeau = v;
+    else if (ligne[0] == 'R') partRouge = constrain(v, 0, 255);
     else if (ligne[0] == 'I') {
       Serial.print("image la plus longue (ms) : ");
       Serial.println(imageLongue);
@@ -554,13 +756,14 @@ void setup() {
   randomSeed(analogRead(A0));
   for (byte n = 0; n < NB_BANDEAUX; n++) bandeaux[n].begin();
   byte m = EEPROM.read(0);
-  if (m >= 1 && m <= NB_MODES && m != ETEINT) mode = dernierAnime = m;
+  if (m >= 1 && m <= NB_MODES) dernierAnime = m;
+  choisir(dernierAnime);
   // Minuteur 5 : comptage rapide sur 8 bits, un pas toutes les 16 µs.
   TCCR5A = _BV(WGM50);
   TCCR5B = _BV(WGM52) | _BV(CS52);
   TIMSK5 = _BV(TOIE5) | _BV(OCIE5A) | _BV(OCIE5B);
-  Serial.print("pret, mode ");
-  Serial.println(mode);
+  Serial.print("pret, ");
+  annoncer();
 }
 
 void loop() {
@@ -573,20 +776,27 @@ void loop() {
   }
   if (millis() - derniereImage < 20) return;
   derniereImage = millis();
-  if (mode == 1) vaguesRouges();
-  else if (mode == 2) { vaguesRouges(); eclatBlanc(); }
-  else if (mode == 3) vaguesRougesEtBlanches();
-  else if (mode == 4) mandala();
-  else if (mode == 5) vitrine();
-  else if (mode == 6) arcEnCiel();
-  else if (mode == 7) ocean();
-  else if (mode == 8) aurore();
-  else if (mode == 9) feu();
-  else if (mode == 10) neon();
-  else if (mode == 11) pluieVerte();
-  else if (mode == 12) balayage();
-  else if (mode == 13) pacman();
-  else if (mode == 14) fete();
+  if (effet == 1) vaguesRouges();
+  else if (effet == 2) { vaguesRouges(); eclatBlanc(); }
+  else if (effet == 3) vaguesRougesEtBlanches();
+  else if (effet == 4) mandala();
+  else if (effet == 5) lampes();
+  else if (effet == 6) guirlandes();
+  else if (effet == 7) sari();
+  else if (effet == 8) paon();
+  else if (effet == 9) holi();
+  else if (effet == 10) dhol();
+  else if (effet == 11) arcEnCiel();
+  else if (effet == 12) ocean();
+  else if (effet == 13) aurore();
+  else if (effet == 14) vitrail();
+  else if (effet == 15) crepuscule();
+  else if (effet == 16) pacman();
+  else if (effet == 17) neon();
+  else if (effet == 18) disco();
+  else if (effet == 19) rideaux();
+  else if (effet == 20) egaliseur();
+  else if (effet == 21) tourbillon();
   else {
     remplir(0, 0, 0);
     for (byte k = 0; k < NB_ROUGES; k++) rouges[k] = 0;

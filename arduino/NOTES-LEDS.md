@@ -104,5 +104,27 @@ Calcul (LED rouge, environ 2 V) : (5 − 2) / 330 = 9 mA par LED. Le tout fait e
 - Modes 1 à 4 inchangés, étendus à la vitrine. Nouveaux : 5 vitrine blanc chaud, 6 arc-en-ciel, 7 océan, 8 aurore, 9 feu, 10 néon, 11 pluie verte, 12 balayage, 13 Pac-Man, 14 fête. Éteint devient le mode **15**.
 - Poussoir : appui court = mode suivant, appui long (1 s) = éteindre ou rallumer.
 - `COURANT_MAX` reste à 1500 mA pour les 4 bandeaux. Les plus gourmands : modes 6 et 10 (environ 1,5 A en continu, d'après la simulation).
-- [ ] Échauffement du module 5 V à revérifier : 20 min en mode 6.
+- [x] Échauffement du module 5 V vérifié avec les 4 bandeaux : froid après 20 min en mode 6.
+- L'intérieur de la vitrine et l'arrière de la borne sont peints en **rouge** : la peinture renvoie peu le vert et le bleu.
 - Pour programmer : jack 8 V débranché, 5 V des bandeaux allumé, puis USB. La masse doit relier la Mega aux bandeaux sans passer par le jack.
+
+## 8. 21 modes, adaptés au décor (25/12/2026)
+
+> Envoyé sur la Mega le 25/12/2026 : envoi vérifié, 50 images par seconde dans les 21 modes. Couleurs et vitesses à régler à l'œil. Remplace la liste des modes de la partie 7.
+
+- Décor : fond rouge, choisi et définitif ; étage du haut, Master System 2 **noire** ; étage du bas, PlayStation 1 **grise** (bientôt Super Nintendo grise).
+- 1 à 4 : inchangés. 5 à 10 : esprit indien, de plus en plus rapide (lampes à huile, guirlandes, sari, paon, Holi, dhol). 11 à 15 : très colorés et lents (arc-en-ciel, océan, aurore, vitrail, crépuscule). 16 à 21 : très colorés, de plus en plus rapides (Pac-Man, néon, pluie de couleurs, hélice, comètes, bouquet final).
+- Éteint : mode **0**, hors de la liste. Appui long (3 s) = éteindre ; éteint, tout appui rallume le dernier mode.
+- Réglages du décor, à partir du mode 5 : `FORCE_BAS` (console grise, 200 sur 255), `FORCE_HAUT` (console noire, 255), `partRouge` (rouge réduit à partir du mode 11, réglable en direct avec `R 0` à `R 255`).
+- Retirés : vitrine blanc chaud, feu, balayage rouge.
+
+## 9. 42 modes (25/12/2026)
+
+> Envoyé sur la Mega le 26/12/2026 : envoi vérifié, 50 images par seconde dans les 42 modes. Complète la partie 8.
+
+- Modes 1 à 21 : toutes les LED. Modes 22 à 42 : les mêmes, sans les deux bandeaux arrière (broches 22 et 23).
+- 16 à 21 refaits, les anciens se ressemblaient trop : Pac-Man sur labyrinthe bleu, néon (inchangé), disco, rideaux, égaliseur, tourbillon.
+- Noms : 1 Hindou, 2 Krishna, 3 Ganesh, 4 Mandala, 5 Diwali, 6 Mala, 7 Sari, 8 Paon, 9 Holi, 10 Bhangra, 11 Arc-en-ciel, 12 Océan, 13 Aurore, 14 Vitrail, 15 Crépuscule, 16 Pac-Man, 17 Néon, 18 Disco, 19 Rideaux, 20 Égaliseur, 21 Tourbillon ; 22 à 42 : même nom suivi de « avant » ; 0 : OFF.
+- La Mega envoie en USB le numéro et le nom à chaque changement (`mode 27 Mala avant`), pour un affichage à venir.
+- [x] Les modes défilent bien (21, puis 21 sans l'arrière) : les anciens modes 16 à 21 se ressemblaient trop.
+- Étage du haut éteint le 26/12/2026 : c'était un problème de connectique, réparé.
