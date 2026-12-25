@@ -3,6 +3,12 @@
 Toutes les modifications notables de ce projet sont documentées dans ce fichier.  
 Le format est inspiré de *Keep a Changelog* et le versionnement suit une logique sémantique pragmatique.
 
+## [0.7.2] – 2026-12-25
+
+### Corrigé
+
+- Dossier d'un artiste contenant aussi des morceaux en vrac : ses albums s'affichent de nouveau comme des dossiers (vignettes ou liste, selon le réglage), suivis des morceaux, et non plus dans une liste de titres.
+
 ## [0.7.1] – 2026-12-25
 
 ### Modifié

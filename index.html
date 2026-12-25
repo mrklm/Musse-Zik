@@ -307,7 +307,7 @@ window.addEventListener("error", e => { const c = document.getElementById("conte
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.message).replace(/</g, "&lt;")}</small></div>`; });
 window.addEventListener("unhandledrejection", e => { const c = document.getElementById("contenu");
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.reason).replace(/</g, "&lt;")}</small></div>`; });
-// Musse-Zik 0.7.1 : télécommande de Kodi (raspizik) et de la borne (Musse-Zik Solo, qui répond comme Kodi).
+// Musse-Zik 0.7.2 : télécommande de Kodi (raspizik) et de la borne (Musse-Zik Solo, qui répond comme Kodi).
 // Kodi : les identifiants sont demandés (ou retenus) par le menu de la tablette. Borne : aucun identifiant.
 const APPAREILS = {
   kodi: { nom: "Kodi", adresse: "http://192.168.1.58:8080", identifiants: "include", aide: "Vérifiez que raspizik est allumé" },
@@ -418,6 +418,14 @@ function dossierParent(chemin) {
   const parent = net.slice(0, i + 1);
   if (i < 0 || /^[a-z]+:\/\/[^\/]*\/$/i.test(parent) || parent.length < 8) return SOURCES;   // au-dessus du partage
   return parent;
+}
+// Dossier d artiste (juste sous la racine) contenant des albums, même avec quelques morceaux en vrac à côté.
+// Les sous-dossiers d un album seul (scans, pochettes, CD1, CD2…) ne comptent pas comme des albums.
+const DOSSIER_ANNEXE = /^(scans?|covers?|art ?works?|cd ?\d+|dis[ckq](ue)? ?\d+|nouveau dossier|dossier sans titre|.*_files)$/i;
+function estArtiste(chemin, dossiers) {
+  const parent = dossierParent(chemin), defaut = dossierDefaut();
+  const racine = !!parent && ((defaut && defaut.chemin === parent) || (cacheDossiers[SOURCES] || []).some(x => x.file === parent));
+  return racine && dossiers.some(d => !DOSSIER_ANNEXE.test(nomDossier(d.file)));
 }
 // Texte comparé sans majuscules ni accents.
 const normaliser = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -999,7 +1007,7 @@ const vues = {
     etat.dossierCourant = { chemin, morceaux: morceaux.map(m => m.file) };
     // Liste de dossiers (artistes…) : alphabet. Pas dans un album (morceaux, avec au plus quelques sous-dossiers CD1, CD2…).
     alphabetDemande = dossiers.length >= 15 || (dossiers.length > 0 && !morceaux.length);
-    if (morceaux.length && dossiers.length < 15) {
+    if (morceaux.length && dossiers.length < 15 && !estArtiste(chemin, dossiers)) {
       // Album : pochette à gauche, titres (et sous-dossiers CD1, CD2…) à droite, comme « En cours ».
       contenu.classList.add("plein");
       contenu.innerHTML = `<div class="en-cours vue-album">
