@@ -3,6 +3,16 @@
 Toutes les modifications notables de ce projet sont documentées dans ce fichier.  
 Le format est inspiré de *Keep a Changelog* et le versionnement suit une logique sémantique pragmatique.
 
+## [0.7.1] – 2026-12-25
+
+### Modifié
+
+- Le choix de la source, « Kodi » ou « Borne », passe de la barre du haut aux paramètres, section « Arcade ». Le message « ne répond pas » indique où la changer.
+
+### Corrigé
+
+- Au démarrage, un onglet touché pendant l'attente de l'appareil n'est plus remplacé par « Musique » ou « En cours ».
+
 ## [0.7.0] – 2026-12-24
 
 ### Ajouté

@@ -23,10 +23,11 @@
   nav button.rond { width:56px; height:56px; border-radius:28px; font-size:28px; border:1px solid var(--bord); color:var(--doux); flex:none; }
   nav button.actif { background:var(--texte); color:var(--fond); }
   nav button:disabled { opacity:.3; }
-  /* Appareil commandé : Kodi ou la borne */
-  nav .appareils { display:flex; border:1px solid var(--bord); border-radius:28px; padding:4px; margin-right:8px; flex:none; }
-  nav .appareils button { height:46px; padding:0 20px; border-radius:23px; font-size:17px; color:var(--doux); }
-  nav .appareils button.choisi { background:var(--accent); color:var(--sur-accent); font-weight:600; }
+  /* Appareil commandé : Kodi ou la borne (paramètres, section Arcade) */
+  .reglages .ligne-appareil { font-size:19px; display:flex; align-items:center; gap:16px; padding:16px 10px 16px 34px; border-bottom:1px solid var(--bord); }
+  .appareils { display:flex; border:1px solid var(--bord); border-radius:28px; padding:4px; flex:none; }
+  .reglages .liste .section .corps .appareils button { display:block; width:auto; height:46px; padding:0 20px; border:none; border-radius:23px; font-size:17px; color:var(--doux); }
+  .reglages .liste .section .corps .appareils button.choisi { background:var(--accent); color:var(--sur-accent); font-weight:600; }
   nav .separateur { width:1px; height:36px; background:var(--bord); margin:0 4px; }
 
   /* Barres de défilement larges, faciles à saisir au doigt */
@@ -271,9 +272,6 @@
     <button class="onglet" data-vue="artistes" title="Musique" aria-label="Musique"><span class="ico ico-musique"></span></button>
     <button class="onglet" data-vue="recherche" title="Rechercher" aria-label="Rechercher"><span class="ico ico-recherche"></span></button>
     <span class="espace"></span>
-    <span class="appareils" role="group" aria-label="Appareil commandé">
-      <button data-appareil="kodi">Kodi</button><button data-appareil="borne">Borne</button>
-    </span>
     <button class="rond" id="nav-haut" data-haut title="Dossier parent" aria-label="Dossier parent"><span class="ico ico-haut"></span></button>
     <button class="rond" id="nav-accueil" data-accueil title="Dossier par défaut" aria-label="Dossier par défaut"><span class="ico ico-accueil"></span></button>
     <span class="separateur"></span>
@@ -309,7 +307,7 @@ window.addEventListener("error", e => { const c = document.getElementById("conte
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.message).replace(/</g, "&lt;")}</small></div>`; });
 window.addEventListener("unhandledrejection", e => { const c = document.getElementById("contenu");
   if (c) c.innerHTML = `<div class="message">Erreur de la télécommande :<br><small>${String(e.reason).replace(/</g, "&lt;")}</small></div>`; });
-// Musse-Zik 0.7.0 : télécommande de Kodi (raspizik) et de la borne (Musse-Zik Solo, qui répond comme Kodi).
+// Musse-Zik 0.7.1 : télécommande de Kodi (raspizik) et de la borne (Musse-Zik Solo, qui répond comme Kodi).
 // Kodi : les identifiants sont demandés (ou retenus) par le menu de la tablette. Borne : aucun identifiant.
 const APPAREILS = {
   kodi: { nom: "Kodi", adresse: "http://192.168.1.58:8080", identifiants: "include", aide: "Vérifiez que raspizik est allumé" },
@@ -321,12 +319,6 @@ const { nom: NOM, adresse: KODI, identifiants: IDENTIFIANTS, aide: AIDE } = APPA
 const BORNE = appareil === "borne";
 // Dossiers, images, positions et index : une mémoire par appareil (les chemins diffèrent).
 const cleAppareil = cle => BORNE ? cle.replace(/^kodi-/, "borne-") : cle;
-document.querySelectorAll("[data-appareil]").forEach(b => {
-  b.classList.toggle("choisi", b.dataset.appareil === appareil);
-  b.setAttribute("aria-pressed", b.dataset.appareil === appareil);
-  // La page repart à neuf : aucune réponse de l ancien appareil ne peut se mêler au nouveau.
-  b.onclick = () => { if (b.dataset.appareil !== appareil) { localStorage.setItem(APPAREIL_CLE, b.dataset.appareil); location.reload(); } };
-});
 document.getElementById("b-hasard").classList.toggle("cache", !BORNE);
 
 // ---- Thèmes (BG fond, PANEL barres, FIELD champs, FG texte, FIELD_FG texte des champs, ACCENT)
@@ -410,7 +402,7 @@ function erreur(e) {
     contenu.innerHTML = `<div class="message">Identification nécessaire…<br><button class="action" style="margin-top:20px" onclick="location.reload()">Se connecter</button></div>`;
     return;
   }
-  contenu.innerHTML = `<div class="message">${NOM} ne répond pas.<br>${AIDE}, puis touchez un onglet pour réessayer.<br><small>${echap(e.message)}</small></div>`;
+  contenu.innerHTML = `<div class="message">${NOM} ne répond pas.<br>${AIDE}, puis touchez un onglet pour réessayer.<br>La source (Kodi ou Borne) se choisit dans les paramètres, section « Arcade ».<br><small>${echap(e.message)}</small></div>`;
 }
 function attente() { contenu.innerHTML = `<div class="message">Chargement…</div>`; }
 // Boutons d arborescence de la barre du haut : ‹ précédent, ↑ dossier parent, ⌂ dossier par défaut, ↻ relire.
@@ -1066,7 +1058,11 @@ const vues = {
       section("mixage", `<span class="ico ico-mix" style="width:28px;height:28px"></span>`, "Mixage", mixageActif() ? "Table de mixage affichée" : "Table de mixage masquée", `
         <button data-mixage><span class="vignette"><span class="case${mixageActif() ? " cochee" : ""}">${mixageActif() ? "✓" : ""}</span></span>
           <span class="nom">Table de mixage<br><small style="color:var(--doux)">Ajoute le bouton de la table de mixage en haut : Master, piste A (la musique), piste B</small></span></button>`) +
-      section("spectateur", "🕹", "Arcade", spectateurActif() ? "Mode spectateur activé" : "Mode spectateur désactivé", `
+      section("spectateur", "🕹", "Arcade", `Source : ${BORNE ? "Borne" : "Kodi"} · mode spectateur ${spectateurActif() ? "activé" : "désactivé"}`, `
+        <div class="ligne-appareil"><span class="vignette">🎵</span>
+          <span class="nom">Source<br><small style="color:var(--doux)">Appareil commandé par la télécommande</small></span>
+          <span class="appareils" role="group" aria-label="Source">${[["kodi", "Kodi"], ["borne", "Borne"]].map(([cle, nom]) =>
+            `<button data-appareil="${cle}" class="${cle === appareil ? "choisi" : ""}" aria-pressed="${cle === appareil}">${nom}</button>`).join("")}</span></div>
         <button data-spectateur><span class="vignette"><span class="case${spectateurActif() ? " cochee" : ""}">${spectateurActif() ? "✓" : ""}</span></span>
           <span class="nom">Mode spectateur Musse-Zik Arcade<br><small style="color:var(--doux)">Affiche la partie en cours sur la borne : joueurs A et B, pochettes</small></span></button>`) +
       `</div></div>`;
@@ -1325,6 +1321,8 @@ document.addEventListener("click", e => {
     localStorage.setItem(MIXAGE_CLE, mixageActif() ? "0" : "1"); majNavMix();
     afficher(() => vues.parametres(), "parametres", contenu.scrollTop);
   }
+  // La page repart à neuf : aucune réponse de l ancien appareil ne peut se mêler au nouveau.
+  else if (d.appareil) { if (d.appareil !== appareil) { localStorage.setItem(APPAREIL_CLE, d.appareil); location.reload(); } }
   else if (d.spectateur !== undefined) {
     localStorage.setItem(SPECTATEUR_CLE, spectateurActif() ? "0" : "1"); partieFermee = null; suivrePartie();
     afficher(() => vues.parametres(), "parametres", contenu.scrollTop);
@@ -1617,8 +1615,8 @@ function majBas() {
 }
 setInterval(() => { if (!document.hidden) actualiser(); }, 2000);
 
-// Démarrage : « En cours » si quelque chose joue, sinon « Musique ».
-actualiser().then(() => allerVers(etat.joueur !== null ? "encours" : "artistes")).then(chargerSources)
+// Démarrage : « En cours » si quelque chose joue, sinon « Musique » (sauf si un onglet a déjà été touché pendant l attente).
+actualiser().then(() => ongletActif() || allerVers(etat.joueur !== null ? "encours" : "artistes")).then(chargerSources)
   .then(() => setTimeout(verifierIndex, 5000));
 suivrePartie();
 </script>
