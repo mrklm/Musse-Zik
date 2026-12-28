@@ -88,7 +88,7 @@ Calcul (LED rouge, environ 2 V) : (5 − 2) / 330 = 9 mA par LED. Le tout fait e
 - Masque de Ganesh, corrigé après essai : œil droit sur A14 ou A11, œil gauche sur A13, 3e œil (LED autonome) sur A12. Vérifié sur la borne en mode éteint.
 - [x] LED du bas à gauche : bien sur la broche **2** (le plan indiquait la 1), vérifié sur la borne le 25/12/2026.
 - [x] Résistances de 330 Ω sur les 14 LED rouges (posées le 24/12/2026, essai réussi le 25/12/2026).
-- [x] Alimentation 10 V : un module LM2596 à 8,0 V pour le jack, un autre à 5,0 V pour les bandeaux (en place et réglés, 25/12/2026). Tous les − ensemble, jamais les +.
+- [x] Alimentation 10 V (remplacée par un bloc 12 V, 2 A le 27/12/2026, voir la partie 10) : un module LM2596 à 8,0 V pour le jack, un autre à 5,0 V pour les bandeaux (en place et réglés, 25/12/2026). Tous les − ensemble, jamais les +.
 - [x] Échauffement vérifié le 25/12/2026 : après 20 min en mode 4 (le plus gourmand), les deux modules sont froids au toucher.
 - `COURANT_MAX` : 1500 mA pour les bandeaux.
 - La Mega contenait un programme d'horloge de 2017, copié dans `sauvegarde-mega/`.
@@ -128,3 +128,27 @@ Calcul (LED rouge, environ 2 V) : (5 − 2) / 330 = 9 mA par LED. Le tout fait e
 - La Mega envoie en USB le numéro et le nom à chaque changement (`mode 27 Mala avant`), pour un affichage à venir.
 - [x] Les modes défilent bien (21, puis 21 sans l'arrière) : les anciens modes 16 à 21 se ressemblaient trop.
 - Étage du haut éteint le 26/12/2026 : c'était un problème de connectique, réparé.
+
+## 10. Bloc 12 V et mini voltmètres (27/12/2026)
+
+- Mini voltmètres ajoutés à l'arrière : 220 V, 5 V et 8 V. Ils ont montré 6 V au lieu de 8 V sur le jack de la Mega avec l'ancien bloc.
+- [x] Bloc remplacé par un **12 V, 2 A** ; les deux modules LM2596 réglés à vide à 5 V et 8 V. Un LM2596 demande environ 1,5 V de plus à l'entrée qu'à la sortie.
+- [x] Mesures en mode 11 (arc-en-ciel) avec les 4 bandeaux : **4,98 V** et **7,8 V** à la sortie des modules. Froids au toucher après 20 min.
+- [ ] À mesurer en charge : 5 V au bout du bandeau le plus éloigné (4,6 V ou plus), sortie du bloc 12 V (11,5 V ou plus).
+- Le Raspberry garde son alimentation à part (5 V, 2,5 A).
+
+## 11. Afficheur du numéro de mode (28/12/2026)
+
+> Installé le 28/12/2026 : programme envoyé sur la Mega (envoi vérifié) et essayé sur la borne, tout fonctionne.
+
+- Longtex DDS02-Z, 2 chiffres, anode commune, 9 broches (la 2 est absente, les points ne sont pas raccordés). Broche 1 en bas à gauche, vu de face ; on tourne dans le sens inverse des aiguilles d'une montre.
+- Une résistance de **1 kΩ** par segment, aucune sur les communs.
+
+| Mega | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 |
+|---|---|---|---|---|---|---|---|---|---|
+| Afficheur | 3 | 9 | 8 | 6 | 7 | 4 | 1 | 10 | 5 |
+| Rôle | A | B | C | D | E | F | G | commun gauche | commun droit |
+
+- Placé au bout du connecteur : les broches 25 et 28 à 44 restent libres pour d'autres bandeaux.
+- Affiche 1 à 42 ; éteint en mode 0. Piloté par le minuteur 5, comme les yeux du masque.
+- [x] Vérifié sur la borne le 28/12/2026 : numéro juste, aucun scintillement, yeux du masque inchangés.

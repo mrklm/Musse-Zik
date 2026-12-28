@@ -1,6 +1,6 @@
 // Borne d'arcade, programme commun (Arduino Mega 2560) :
 // 2 bandeaux WS2812B à l'arrière, 2 dans la vitrine sous l'écran, 14 LED rouges,
-// 3e œil du masque de Ganesh, un poussoir.
+// 3e œil du masque de Ganesh, un poussoir, un afficheur à deux chiffres pour le numéro du mode.
 // Bibliothèque nécessaire : « Adafruit NeoPixel ».
 //
 // Poussoir : appui court = mode suivant ; appui long (3 s) = éteindre. Éteint, tout appui rallume.
@@ -42,6 +42,13 @@ const byte BROCHES[NB_BANDEAUX] = {22, 23,    // arrière
 // Si c'est l'œil gauche qui reste allumé en mode éteint, échanger A12 et A13 ci-dessous.
 const byte TROISIEME_OEIL = A12, OEIL_GAUCHE = A13;
 const byte OEIL_DROIT = A14, OEIL_DROIT_BIS = A11;
+// Afficheur Longtex DDS02-Z, 2 chiffres, anode commune : numéro du mode, éteint en mode 0.
+// Une résistance de 1 kΩ par segment, aucune sur les communs. Pas moins de 1 kΩ sans transistor.
+//   Mega :       45  46  47  48  49  50  51   52              53
+//   Afficheur :   3   9   8   6   7   4   1   10              5
+//   Rôle :        A   B   C   D   E   F   G   commun gauche   commun droit
+// Les broches sont fixées dans l'interruption (ports L et B) : ne pas les changer ici seulement.
+const byte AFFICHEUR_DEBUT = 45, AFFICHEUR_COMMUNS = 52;
 // Courant maximal des bandeaux, en mA (module LM2596 réglé à 5,0 V), les 4 ensemble.
 const unsigned long COURANT_MAX = 1500;
 // true si le bandeau 1 est à droite de la borne, vue de face.
@@ -93,9 +100,18 @@ unsigned int imageLongue = 0;
 volatile byte yeux[2] = {0, 0};
 const byte MASQUE_DROIT = _BV(OEIL_DROIT - A8) | _BV(OEIL_DROIT_BIS - A8);     // A8 à A15 = port K
 const byte MASQUE_GAUCHE = _BV(OEIL_GAUCHE - A8);
+// Afficheur : segments éteints à 1. Port L, bits 4 à 0 = A à E ; port B, bit 3 = F, bit 2 = G, bits 1 et 0 = communs.
+volatile byte segmentsL[2] = {0x1F, 0x1F}, segmentsB[2] = {0x0C, 0x0C};       // gauche, droit
 ISR(TIMER5_OVF_vect) {
   if (yeux[0]) PORTK |= MASQUE_DROIT;
   if (yeux[1]) PORTK |= MASQUE_GAUCHE;
+  // Un chiffre sur deux à chaque passage : 122 Hz chacun. L'ancien est coupé avant de changer les segments.
+  static byte chiffre = 0;
+  chiffre ^= 1;
+  PORTB &= ~0x03;
+  PORTL = (PORTL & ~0x1F) | segmentsL[chiffre];
+  PORTB = (PORTB & ~0x0F) | segmentsB[chiffre];
+  PORTB |= chiffre ? 0x01 : 0x02;
 }
 ISR(TIMER5_COMPA_vect) { if (yeux[0] < 255) PORTK &= ~MASQUE_DROIT; }
 ISR(TIMER5_COMPB_vect) { if (yeux[1] < 255) PORTK &= ~MASQUE_GAUCHE; }
@@ -105,6 +121,22 @@ void reglerYeux(byte droit, byte gauche) {
   yeux[1] = gauche;
   OCR5A = droit;
   OCR5B = gauche;
+}
+
+// Prépare un chiffre (0 à 9, ou 10 = éteint) ; place : 0 à gauche, 1 à droite.
+void reglerChiffre(byte place, byte n) {
+  static const byte FORMES[11] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F, 0};   // bit 0 = A, bit 6 = G
+  byte l = 0x1F, b = 0x0C;
+  for (byte s = 0; s < 5; s++) if (bitRead(FORMES[n], s)) bitClear(l, 4 - s);
+  if (bitRead(FORMES[n], 5)) bitClear(b, 3);
+  if (bitRead(FORMES[n], 6)) bitClear(b, 2);
+  segmentsL[place] = l;
+  segmentsB[place] = b;
+}
+
+void afficherNumero(byte n) {
+  reglerChiffre(0, n >= 10 ? n / 10 : 10);
+  reglerChiffre(1, n ? n % 10 : 10);
 }
 
 // L'envoi à un bandeau suspend les interruptions environ 0,5 ms (30 pas du minuteur) :
@@ -679,6 +711,7 @@ void choisir(byte m) {
   mode = m;
   effet = m == ETEINT ? 0 : (m - 1) % NB_EFFETS + 1;
   sansArriere = m > NB_EFFETS;
+  afficherNumero(m);
 }
 
 void changerMode(byte m) {
@@ -752,6 +785,10 @@ void setup() {
   digitalWrite(TROISIEME_OEIL, HIGH);
   pinMode(OEIL_DROIT_BIS, OUTPUT);
   for (byte k = 0; k < NB_ROUGES; k++) pinMode(ROUGES[k].broche, OUTPUT);
+  for (byte p = AFFICHEUR_DEBUT; p < AFFICHEUR_COMMUNS + 2; p++) {
+    digitalWrite(p, p < AFFICHEUR_COMMUNS ? HIGH : LOW);     // tout éteint
+    pinMode(p, OUTPUT);
+  }
   Serial.begin(9600);
   randomSeed(analogRead(A0));
   for (byte n = 0; n < NB_BANDEAUX; n++) bandeaux[n].begin();
